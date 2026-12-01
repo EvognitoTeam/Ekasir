@@ -57,7 +57,7 @@ export default function OrderTrackingView({ onBackToMenu, onViewRoasts }: Props)
   /**
    * QRIS payment data.
    *
-   * qr_url/qr_string berasal dari payment gateway dan merupakan QR pembayaran sebenarnya.
+   * qr_url berasal dari Midtrans dan merupakan QR pembayaran sebenarnya.
    * qr_string disimpan sebagai fallback jika suatu saat qr_url tidak tersedia.
    */
   const [qrisQrUrl, setQrisQrUrl] = useState(
@@ -355,7 +355,7 @@ export default function OrderTrackingView({ onBackToMenu, onViewRoasts }: Props)
      * Fallback untuk format SQL:
      * YYYY-MM-DD HH:mm:ss
      *
-     * Database KALOO menyimpan timestamp payment gateway.
+     * Database KALOO menyimpan timestamp Midtrans.
      * Jika driver mengembalikannya tanpa "T", browser tertentu
      * bisa gagal parse.
      */
@@ -825,7 +825,7 @@ export default function OrderTrackingView({ onBackToMenu, onViewRoasts }: Props)
 
                   {qrisQrUrl && qrisImageFailed && !qrisQrString && (
                     <p className="mb-4 max-w-[280px] text-[10px] font-medium text-amber-600">
-                      QR pembayaran tidak dapat dimuat sebagai gambar.
+                      QR URL Midtrans tidak dapat dimuat sebagai gambar.
                     </p>
                   )}
 

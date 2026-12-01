@@ -4,11 +4,6 @@ import { jwtVerify, type JWTPayload } from 'jose';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '@/db';
 import { orderItems, orders, products, settings, tableList } from '@/db/schema';
-import {
-  createXenditQrisPayment,
-  mapXenditPaymentRequestStatus,
-  XenditApiError,
-} from '@/lib/payments/xendit';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -91,6 +86,12 @@ type CheckoutBody = {
   items?: CartItemPayload[];
 };
 
+type MidtransItem = {
+  id: string;
+  price: number;
+  quantity: number;
+  name: string;
+};
 
 function jsonError(status: number, message: string, code = 'REQUEST_FAILED', details: unknown = null) {
   return NextResponse.json({ success: false, message, error: { code, details } }, { status });
@@ -188,6 +189,12 @@ function createIdempotencyKey(body: CheckoutBody, mitraId: number): string {
 
 function calculatePlatformFee(grossAmount: number, rate: number): number {
   return Math.floor(grossAmount * (rate / 100));
+}
+
+function getMidtransUrl(production: boolean): string {
+  return production
+    ? 'https://api.midtrans.com/v2/charge'
+    : 'https://api.sandbox.midtrans.com/v2/charge';
 }
 
 async function getAuthPayload(): Promise<AuthPayload | null> {
@@ -477,95 +484,82 @@ export async function POST(request: Request) {
     } | null = null;
 
     if (customer.method === 'qris') {
-      if (!normalizeString(process.env.XENDIT_SECRET_KEY)) {
-        return jsonError(
-          500,
-          'XENDIT_SECRET_KEY belum dikonfigurasi.',
-          'XENDIT_NOT_CONFIGURED',
-        );
+      const serverKey = process.env.MIDTRANS_SERVER_KEY;
+      if (!serverKey) return jsonError(500, 'MIDTRANS_SERVER_KEY belum dikonfigurasi.', 'MIDTRANS_NOT_CONFIGURED');
+
+      const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+      const productNameMap = new Map(databaseProducts.map((product) => [Number(product.id), product.name]));
+
+      const midtransItems: MidtransItem[] = normalizedItems.map((item) => ({
+        id: String(item.productId).substring(0, 50),
+        price: item.price,
+        quantity: item.quantity,
+        name: String(productNameMap.get(item.productId) || item.fallbackName || `Item ${item.productId}`).substring(0, 50),
+      }));
+
+      if (discountValue > 0) midtransItems.push({ id: 'DISC', price: -discountValue, quantity: 1, name: 'Discount/Promo' });
+      if (!isTaxIncluded) {
+        if (service > 0) midtransItems.push({ id: 'SRV', price: service, quantity: 1, name: 'Service Charge' });
+        if (tax > 0) midtransItems.push({ id: 'TAX', price: tax, quantity: 1, name: 'Tax / PB1' });
       }
 
-      checkoutStep = 'XENDIT_CREATE_PAYMENT_REQUEST';
-
-      try {
-        const xenditPayment = await createXenditQrisPayment({
-          referenceId: `KALOOPOS-${mitraId}-${generatedCode}`,
-          amount: finalGrandTotal,
-          description: `KALOO POS cashier order ${generatedCode}`,
-          metadata: {
-            local_order_id: transactionResult.id,
-            order_code: generatedCode,
-            mitra_id: mitraId,
-            branch_id: branchId,
-            cashier_id: cashierId,
-          },
-        });
-
-        const mappedPaymentStatus = mapXenditPaymentRequestStatus(
-          xenditPayment.status,
-        );
-
-        await db
-          .update(orders)
-          .set({
-            transaction_id: xenditPayment.paymentRequestId,
-            payment_type: 'qris',
-            issuer: 'XENDIT',
-            qr_url: null,
-            qr_string: xenditPayment.qrString,
-            expiry_time: xenditPayment.expiryTime,
-            payment_status: mappedPaymentStatus.databaseStatus,
-            paymentPaidAt:
-              mappedPaymentStatus.databaseStatus === '2'
-                ? new Date()
-                : null,
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(orders.id, transactionResult.id),
-              eq(orders.mitra_id, mitraId),
-            ),
-          );
-
-        qrisResult = {
-          qrUrl: null,
-          qrString: xenditPayment.qrString,
-          expiryTime: xenditPayment.expiryTime.toISOString(),
-          transactionId: xenditPayment.paymentRequestId,
-        };
-      } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message
-            : 'Xendit gagal membuat transaksi QRIS.';
-
-        await db
-          .update(orders)
-          .set({
-            payment_status: '4',
-            cancelReason: `Xendit: ${message}`.slice(0, 255),
-            updatedAt: new Date(),
-          })
-          .where(
-            and(
-              eq(orders.id, transactionResult.id),
-              eq(orders.mitra_id, mitraId),
-            ),
-          );
-
-        return jsonError(
-          error instanceof XenditApiError && error.status === 500 ? 500 : 502,
-          message,
-          error instanceof XenditApiError
-            ? error.code
-            : 'XENDIT_QRIS_CREATE_FAILED',
-          {
-            orderId: transactionResult.id,
-            provider: 'xendit',
-          },
-        );
+      const calculatedMidtransTotal = midtransItems.reduce((sum, item) => sum + item.price * item.quantity, 0);
+      if (calculatedMidtransTotal !== finalGrandTotal) {
+        midtransItems.push({ id: 'ADJ', price: finalGrandTotal - calculatedMidtransTotal, quantity: 1, name: 'Rounding Adjustment' });
       }
+
+      const authString = Buffer.from(`${serverKey}:`).toString('base64');
+
+      checkoutStep = 'MIDTRANS_CHARGE';
+      const midtransResponse = await fetch(getMidtransUrl(isProduction), {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Basic ${authString}`,
+        },
+        body: JSON.stringify({
+          payment_type: 'qris',
+          transaction_details: {
+            order_id: `EKASIR-POS-${mitraId}-${generatedCode}`,
+            gross_amount: finalGrandTotal,
+          },
+          item_details: midtransItems,
+          customer_details: {
+            first_name: customer.name,
+            email: customer.email || undefined,
+            phone: customer.phone || undefined,
+          },
+        }),
+      });
+
+      const midtransData = await midtransResponse.json();
+      if (!midtransResponse.ok || String(midtransData.status_code) !== '201') {
+        return jsonError(502, midtransData.status_message ?? 'Midtrans gagal membuat transaksi QRIS.', 'MIDTRANS_CHARGE_FAILED', { orderId: transactionResult.id });
+      }
+
+      const qrAction = Array.isArray(midtransData.actions)
+        ? midtransData.actions.find((action: { name?: string; url?: string }) => action.name === 'generate-qr-code-v2')
+        : null;
+
+      await db
+        .update(orders)
+        .set({
+          transaction_id: midtransData.transaction_id ?? null,
+          payment_type: midtransData.payment_type ?? 'qris',
+          issuer: midtransData.issuer ?? null,
+          qr_url: qrAction?.url ?? null,
+          qr_string: midtransData.qr_string ?? null,
+          expiry_time: midtransData.expiry_time ? new Date(midtransData.expiry_time) : null,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(orders.id, transactionResult.id), eq(orders.mitra_id, mitraId)));
+
+      qrisResult = {
+        qrUrl: qrAction?.url ?? null,
+        qrString: midtransData.qr_string ?? null,
+        expiryTime: midtransData.expiry_time ?? null,
+        transactionId: midtransData.transaction_id ?? null,
+      };
     }
 
     const printOrder = {

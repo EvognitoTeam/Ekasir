@@ -9,10 +9,145 @@ import {
 import { db } from '@/db';
 import { orders } from '@/db/schema';
 import { requireMobileAuth } from '@/lib/mobile-api/auth';
-import {
-  getXenditPaymentRequest,
-  mapXenditPaymentRequestStatus,
-} from '@/lib/payments/xendit';
+
+const MIDTRANS_SERVER_KEY =
+  process.env.MIDTRANS_SERVER_KEY ?? '';
+
+const MIDTRANS_IS_PRODUCTION =
+  String(
+    process.env.MIDTRANS_IS_PRODUCTION ??
+      'false',
+  ).toLowerCase() === 'true';
+
+const MIDTRANS_BASE_URL =
+  MIDTRANS_IS_PRODUCTION
+    ? 'https://api.midtrans.com'
+    : 'https://api.sandbox.midtrans.com';
+
+type MidtransStatusResponse = {
+  status_code?: string;
+  status_message?: string;
+  transaction_id?: string;
+  order_id?: string;
+  gross_amount?: string;
+  payment_type?: string;
+  transaction_status?: string;
+  fraud_status?: string;
+  transaction_time?: string;
+  settlement_time?: string;
+  expiry_time?: string;
+  issuer?: string;
+  acquirer?: string;
+};
+
+function getMidtransAuthorization() {
+  if (!MIDTRANS_SERVER_KEY) {
+    throw new Error(
+      'MIDTRANS_SERVER_KEY belum dikonfigurasi.',
+    );
+  }
+
+  return `Basic ${Buffer.from(
+    `${MIDTRANS_SERVER_KEY}:`,
+  ).toString('base64')}`;
+}
+
+function mapMidtransStatus(
+  transactionStatus:
+    string | undefined,
+  fraudStatus:
+    string | undefined,
+) {
+  if (
+    transactionStatus ===
+      'settlement' ||
+    (
+      transactionStatus ===
+        'capture' &&
+      fraudStatus ===
+        'accept'
+    )
+  ) {
+    return {
+      databaseStatus:
+        '2' as const,
+      label:
+        'paid',
+    };
+  }
+
+  if (
+    transactionStatus ===
+      'expire'
+  ) {
+    return {
+      databaseStatus:
+        '3' as const,
+      label:
+        'expired',
+    };
+  }
+
+  if (
+    [
+      'deny',
+      'cancel',
+      'failure',
+    ].includes(
+      transactionStatus ?? '',
+    )
+  ) {
+    return {
+      databaseStatus:
+        '4' as const,
+      label:
+        'failed',
+    };
+  }
+
+  return {
+    databaseStatus:
+      '1' as const,
+    label:
+      'pending',
+  };
+}
+
+async function fetchMidtransStatus(
+  identifier: string,
+) {
+  const response =
+    await fetch(
+      `${MIDTRANS_BASE_URL}/v2/${encodeURIComponent(
+        identifier,
+      )}/status`,
+      {
+        method:
+          'GET',
+        headers: {
+          Accept:
+            'application/json',
+          Authorization:
+            getMidtransAuthorization(),
+        },
+        cache:
+          'no-store',
+      },
+    );
+
+  const data =
+    await response.json() as
+      MidtransStatusResponse;
+
+  if (!response.ok) {
+    throw new Error(
+      data.status_message ||
+        `Midtrans HTTP ${response.status}`,
+    );
+  }
+
+  return data;
+}
 
 type RouteContext = {
   params: Promise<{
@@ -37,6 +172,25 @@ function errorResponse(
     },
     { status },
   );
+}
+
+function mapPaymentStatus(status: string) {
+  switch (status) {
+    case '1':
+      return 'pending';
+
+    case '2':
+      return 'paid';
+
+    case '3':
+      return 'expired';
+
+    case '4':
+      return 'failed';
+
+    default:
+      return 'unknown';
+  }
 }
 
 export async function GET(
@@ -240,29 +394,21 @@ export async function GET(
       );
     }
 
-    const paymentRequestId =
-      String(order.transactionId ?? '').trim();
+    const identifier =
+      order.transactionId ||
+      order.orderCode;
 
-    if (!paymentRequestId) {
-      return errorResponse(
-        409,
-        'XENDIT_PAYMENT_REQUEST_ID_MISSING',
-        'Order QRIS belum memiliki payment_request_id Xendit.',
-        {
-          orderId: order.id,
-          orderCode: order.orderCode,
-        },
-      );
-    }
-
-    const xenditStatus =
-      await getXenditPaymentRequest(
-        paymentRequestId,
+    const midtransStatus =
+      await fetchMidtransStatus(
+        identifier,
       );
 
     const mappedStatus =
-      mapXenditPaymentRequestStatus(
-        xenditStatus.status,
+      mapMidtransStatus(
+        midtransStatus
+          .transaction_status,
+        midtransStatus
+          .fraud_status,
       );
 
     const now =
@@ -278,17 +424,20 @@ export async function GET(
         payment_status:
           mappedStatus.databaseStatus,
         transaction_id:
-          xenditStatus.payment_request_id ??
+          midtransStatus
+            .transaction_id ??
           order.transactionId,
         payment_type:
-          'qris',
+          midtransStatus
+            .payment_type ??
+          order.paymentType,
         issuer:
-          'XENDIT',
+          midtransStatus.issuer ??
+          midtransStatus.acquirer ??
+          order.issuer,
         paymentPaidAt:
           shouldMarkPaid
-            ? order.paymentStatus === '2'
-              ? undefined
-              : now
+            ? now
             : undefined,
         updatedAt:
           now,
@@ -297,26 +446,32 @@ export async function GET(
         whereCondition,
       );
 
-    const responseExpiry =
-      String(
-        xenditStatus.channel_properties?.expires_at ?? '',
-      ).trim();
-
-    const parsedResponseExpiry =
-      responseExpiry
-        ? new Date(responseExpiry)
-        : null;
-
     const expiryTime =
-      parsedResponseExpiry &&
-      !Number.isNaN(parsedResponseExpiry.getTime())
-        ? parsedResponseExpiry
+      midtransStatus.expiry_time
+        ? new Date(
+            midtransStatus
+              .expiry_time.replace(
+                ' ',
+                'T',
+              ) +
+              (
+                midtransStatus
+                  .expiry_time.includes(
+                    'T',
+                  )
+                  ? ''
+                  : '+07:00'
+              ),
+          )
         : order.expiryTime
-          ? new Date(order.expiryTime)
+          ? new Date(
+              order.expiryTime,
+            )
           : null;
 
     const isExpired =
-      mappedStatus.label === 'expired';
+      mappedStatus.databaseStatus ===
+        '3';
 
     const normalizedStatus =
       mappedStatus.label;
@@ -325,9 +480,8 @@ export async function GET(
       orderId: order.id,
       orderCode: order.orderCode,
       paymentStatus:
-        mappedStatus.databaseStatus,
+        order.paymentStatus,
       normalizedStatus,
-      provider: 'xendit',
     });
 
     return NextResponse.json(
@@ -351,18 +505,18 @@ export async function GET(
           paymentStatusLabel:
             normalizedStatus,
 
-          paymentProvider:
-            'xendit',
-
           transactionId:
-            xenditStatus.payment_request_id ??
+            midtransStatus.transaction_id ??
             order.transactionId,
 
           paymentType:
-            'qris',
+            midtransStatus.payment_type ??
+            order.paymentType,
 
           issuer:
-            'XENDIT',
+            midtransStatus.issuer ??
+            midtransStatus.acquirer ??
+            order.issuer,
 
           qrUrl:
             order.qrUrl,
@@ -374,22 +528,22 @@ export async function GET(
 
           isExpired,
 
-          xendit: {
-            paymentRequestId:
-              xenditStatus.payment_request_id ??
-              order.transactionId,
-            referenceId:
-              xenditStatus.reference_id ??
+          midtrans: {
+            transactionStatus:
+              midtransStatus.transaction_status ??
               null,
-            status:
-              xenditStatus.status ??
+            fraudStatus:
+              midtransStatus.fraud_status ??
               null,
-            failureCode:
-              xenditStatus.failure_code ??
+            statusCode:
+              midtransStatus.status_code ??
               null,
-            channelCode:
-              xenditStatus.channel_code ??
-              'QRIS',
+            statusMessage:
+              midtransStatus.status_message ??
+              null,
+            settlementTime:
+              midtransStatus.settlement_time ??
+              null,
           },
 
           total: Number(

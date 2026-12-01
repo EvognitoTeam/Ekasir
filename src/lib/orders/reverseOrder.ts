@@ -35,8 +35,7 @@ export type ReversibleOrderStatus =
 
 export type ReverseOrderSource =
   | 'cashier'
-  | 'midtrans'
-  | 'xendit';
+  | 'midtrans';
 
 export type ReverseOrderTarget = {
   id: number;
@@ -90,7 +89,7 @@ export type ReverseOrderOptions = {
   now?: Date;
 
   /**
-   * Payment gateway dapat sekaligus menetapkan payment_status gagal/expired.
+   * Midtrans dapat sekaligus menetapkan payment_status = 3.
    * Cashier biasanya membiarkan status pembayaran apa adanya.
    */
   paymentStatus?: '1' | '2' | '3' | '4';
@@ -893,11 +892,10 @@ export async function reverseOrder({
             reason,
           ) ||
           (
-            source === 'xendit'
-              ? 'Pembayaran dibatalkan oleh Xendit'
-              : source === 'midtrans'
-                ? 'Pembayaran dibatalkan oleh Midtrans'
-                : 'Dibatalkan oleh kasir'
+            source ===
+              'midtrans'
+              ? 'Pembayaran dibatalkan oleh Midtrans'
+              : 'Dibatalkan oleh kasir'
           )
         ).slice(
           0,
