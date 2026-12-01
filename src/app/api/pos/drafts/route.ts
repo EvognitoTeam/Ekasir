@@ -198,22 +198,44 @@ export async function POST(request: Request) {
       `Draft ${new Date().toLocaleString('id-ID')}`;
     const now = new Date();
 
-    const [insertResult] = await db.insert(posDrafts).values({
-      draftCode: generateDraftCode(),
-      mitraId: scope.mitraId,
-      branchId,
-      cashierId: scope.cashierId,
-      title,
-      payload,
-      itemCount: cart.reduce((total, raw) => {
-        if (!raw || typeof raw !== 'object') return total;
-        const quantity = Number((raw as { quantity?: unknown }).quantity ?? 0);
-        return total + (Number.isFinite(quantity) ? Math.max(0, Math.floor(quantity)) : 0);
-      }, 0),
-      subtotal: String(toMoney(body.subtotal)),
-      createdAt: now,
-      updatedAt: now,
-    });
+    const itemCount = cart.reduce<number>(
+      (total, raw) => {
+        if (!raw || typeof raw !== 'object') {
+          return total;
+        }
+
+        const quantity = Number(
+          (raw as { quantity?: unknown }).quantity ?? 0,
+        );
+
+        if (!Number.isFinite(quantity)) {
+          return total;
+        }
+
+        return total + Math.max(
+          0,
+          Math.floor(quantity),
+        );
+      },
+      0,
+    );
+
+    const [insertResult] = await db
+      .insert(posDrafts)
+      .values({
+        draftCode: generateDraftCode(),
+        mitraId: scope.mitraId,
+        branchId,
+        cashierId: scope.cashierId,
+        title,
+        payload,
+        itemCount,
+        subtotal: String(
+          toMoney(body.subtotal),
+        ),
+        createdAt: now,
+        updatedAt: now,
+      });
 
     return NextResponse.json({
       success: true,
@@ -257,11 +279,30 @@ export async function PATCH(request: Request) {
       .set({
         title,
         payload,
-        itemCount: cart.reduce((total, raw) => {
-          if (!raw || typeof raw !== 'object') return total;
-          const quantity = Number((raw as { quantity?: unknown }).quantity ?? 0);
-          return total + (Number.isFinite(quantity) ? Math.max(0, Math.floor(quantity)) : 0);
-        }, 0),
+        itemCount: cart.reduce<number>(
+          (total, raw) => {
+            if (!raw || typeof raw !== 'object') {
+              return total;
+            }
+
+            const quantity = Number(
+              (raw as { quantity?: unknown }).quantity ?? 0,
+            );
+
+            if (!Number.isFinite(quantity)) {
+              return total;
+            }
+
+            return (
+              total +
+              Math.max(
+                0,
+                Math.floor(quantity),
+              )
+            );
+          },
+          0,
+        ),
         subtotal: String(toMoney(body.subtotal)),
         updatedAt: new Date(),
       })

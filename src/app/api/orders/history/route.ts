@@ -243,11 +243,13 @@ function isValidCashierTransition(
 function jsonError(
   status: number,
   message: string,
+  code?: string,
 ) {
   return NextResponse.json(
     {
       success: false,
       message,
+      ...(code ? { code } : {}),
     },
     {
       status,
@@ -2540,17 +2542,24 @@ export async function PUT(
           }
         }
 
-        if (
-          requestedStatus !==
-          null
-        ) {
+        if (requestedStatus !== null) {
           updateData.status =
             requestedStatus;
 
           /*
-           * Timestamp tidak ditulis ulang saat retry status yang sama.
-           * confirmedAt juga menjadi marker first confirmation / stock deduction.
-           */
+          * Timestamp tidak ditulis ulang saat retry status yang sama.
+          *
+          * confirmedAt:
+          * marker first confirmation / stock deduction.
+          *
+          * preparingAt:
+          * diisi ketika order mulai dikerjakan.
+          *
+          * readyAt:
+          * TIDAK ditangani route Cashier ini.
+          * Status Ready sepenuhnya menjadi tanggung jawab Kitchen
+          * setelah seluruh item checklist selesai.
+          */
           if (
             requestedStatus ===
               'confirmed' &&
@@ -2569,19 +2578,10 @@ export async function PUT(
               now;
           }
 
-          if (
-            requestedStatus ===
-              'ready' &&
-            !lockedOrder.ready_at
-          ) {
-            updateData.readyAt =
-              now;
-          }
-
           /*
-           * completed hanya mengisi completedAt.
-           * readyAt adalah tanggung jawab Kitchen saat order menjadi ready.
-           */
+          * Cashier hanya menangani ready -> completed.
+          * readyAt sudah diisi oleh Kitchen.
+          */
           if (
             requestedStatus ===
               'completed' &&
@@ -2593,39 +2593,9 @@ export async function PUT(
           }
 
           /*
-           * Pager dipisahkan dari status order.
-           *
-           * Untuk READY:
-           * - soundPager = true  -> pager ON
-           * - soundPager = false -> pager OFF
-           *
-           * Bila caller lama tidak mengirim soundPager,
-           * pertahankan behaviour lama: pager ON.
-           */
-          if (
-            requestedStatus ===
-              'ready' &&
-            lockedOrder.table_number
-          ) {
-            const shouldSoundPager =
-              body.soundPager ===
-                undefined
-                ? true
-                : body.soundPager ===
-                  true;
-
-            tablePagerCommandRef.current = {
-              tableId:
-                lockedOrder.table_number,
-              active:
-                shouldSoundPager,
-              reason:
-                shouldSoundPager
-                  ? 'cashier-ready-with-pager'
-                  : 'cashier-ready-silent',
-            };
-          }
-
+          * Saat order selesai disajikan/diambil,
+          * matikan pager yang sebelumnya diaktifkan Kitchen.
+          */
           if (
             requestedStatus ===
               'completed' &&
@@ -2640,7 +2610,6 @@ export async function PUT(
                 'cashier-order-completed',
             };
           }
-
         }
 
         /*

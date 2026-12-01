@@ -54,6 +54,13 @@ function jsonError(
   );
 }
 
+type PayoutState =
+  | 'eligible'
+  | 'pending'
+  | 'approved'
+  | 'rejected'
+  | 'cashouted';
+
 function normalizeString(
   value: unknown,
 ) {
@@ -764,7 +771,7 @@ export async function GET(
                 order.isCashouted,
               ),
 
-            payoutState:
+            payoutState: (
               !order.isCashouted
                 ? 'eligible'
                 : order.cashoutStatus ===
@@ -776,7 +783,8 @@ export async function GET(
                     : order.cashoutStatus ===
                         'pending'
                       ? 'pending'
-                      : 'cashouted',
+                      : 'cashouted'
+            ) as PayoutState,
 
             cashout: {
               id:
@@ -975,47 +983,26 @@ export async function GET(
       );
 
     const statusSummary =
-      normalizedOrders.reduce(
+      normalizedOrders.reduce<
+        Record<PayoutState, number>
+      >(
         (
           current,
           order,
         ) => {
           current[
             order.payoutState
-          ] =
-            (
-              current[
-                order.payoutState
-              ] ??
-              0
-            ) +
-            1;
+          ] += 1;
 
           return current;
         },
         {
-          eligible:
-            0,
-
-          pending:
-            0,
-
-          approved:
-            0,
-
-          rejected:
-            0,
-
-          cashouted:
-            0,
-        } as Record<
-          | 'eligible'
-          | 'pending'
-          | 'approved'
-          | 'rejected'
-          | 'cashouted',
-          number
-        >,
+          eligible: 0,
+          pending: 0,
+          approved: 0,
+          rejected: 0,
+          cashouted: 0,
+        },
       );
 
     /**

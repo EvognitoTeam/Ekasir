@@ -56,8 +56,8 @@ export async function GET(request: Request) {
         db
           .select({
             id: settings.id,
-            taxRate: settings.tax_rate,
-            serviceRate: settings.service_charge_rate,
+            taxRate: settings.taxRate,
+            serviceRate: settings.serviceRate,
             isTaxIncluded: settings.isTaxIncluded,
           })
           .from(settings)

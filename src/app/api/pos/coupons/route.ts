@@ -43,16 +43,35 @@ async function getAuthPayload(): Promise<AuthPayload | null> {
 }
 
 function normalizeNumberArray(value: unknown): number[] {
-  let source = value;
+  let source: unknown = value;
+
   if (typeof source === 'string') {
+    const raw = source;
+
     try {
-      source = JSON.parse(source);
+      source = JSON.parse(raw);
     } catch {
-      source = source.split(',').map((item) => item.trim());
+      source = raw
+        .split(',')
+        .map((item) => item.trim());
     }
   }
-  if (!Array.isArray(source)) return [];
-  return [...new Set(source.map(Number).filter((item) => Number.isInteger(item) && item > 0))];
+
+  if (!Array.isArray(source)) {
+    return [];
+  }
+
+  return [
+    ...new Set(
+      source
+        .map((item) => Number(item))
+        .filter(
+          (item) =>
+            Number.isInteger(item) &&
+            item > 0,
+        ),
+    ),
+  ];
 }
 
 function normalizeDays(value: unknown): number[] {

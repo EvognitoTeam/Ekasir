@@ -395,7 +395,9 @@ export default function TableManager() {
             visibleTables={filtered}
             onSelect={(table) => setSelectedTable(table)}
             onStart={(table) => void startTransaction(table)}
-            onRefresh={fetchTables}
+            onRefresh={async () => {
+              await fetchTables();
+            }}
           />
         ) : (
           <div className="p-4 sm:p-5 lg:p-6">

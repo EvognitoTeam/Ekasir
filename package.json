@@ -10,7 +10,9 @@
     "start:iot": "node --env-file=.env --import tsx server-iot.ts",
     "dev:next": "next dev",
     "dev:iot": "node --env-file=.env --watch --import tsx server-iot.ts",
-    "lint": "eslint"
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "check": "npm run typecheck && npm run lint"
   },
   "dependencies": {
     "@capacitor-mlkit/barcode-scanning": "^7.1.0",
