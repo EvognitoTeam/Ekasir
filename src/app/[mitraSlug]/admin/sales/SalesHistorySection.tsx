@@ -24,6 +24,7 @@ import {
   Scale,
   Store,
   TrendingUp,
+  type LucideIcon,
 } from "lucide-react";
 
 import {
@@ -1329,12 +1330,15 @@ function InfoChip({
   icon: Icon,
   children,
 }: {
-  icon: React.ComponentType<{ size?: number; className?: string }>;
+  icon: LucideIcon;
   children: React.ReactNode;
 }) {
   return (
     <span className="inline-flex min-h-9 items-center gap-2 rounded-full border border-black/[0.07] bg-white px-3.5 py-1.5 text-xs shadow-sm">
-      <Icon size={14} className="text-black/30" />
+      <Icon
+        size={14}
+        className="text-black/30"
+      />
       {children}
     </span>
   );
@@ -1349,7 +1353,7 @@ function ExportButton({
   dark = false,
 }: {
   label: string;
-  icon: React.ComponentType<{ size?: number; className?: string }>;
+  icon: LucideIcon;
   loading: boolean;
   disabled: boolean;
   onClick: () => void;
@@ -1367,7 +1371,15 @@ function ExportButton({
           : "border border-black/[0.08] bg-[#fafaf8] text-black hover:border-black/20 hover:bg-white",
       ].join(" ")}
     >
-      {loading ? <Loader2 size={15} className="animate-spin" /> : <Icon size={15} />}
+      {loading ? (
+        <Loader2
+          size={15}
+          className="animate-spin"
+        />
+      ) : (
+        <Icon size={15} />
+      )}
+
       {label}
     </button>
   );
@@ -1384,7 +1396,7 @@ function HistoryMetric({
 }: {
   label: string;
   value: string;
-  icon: React.ComponentType<{ size?: number; className?: string }>;
+  icon: LucideIcon;
   delta: ReturnType<typeof getDelta> | null;
   locale: Locale;
   t: (typeof copy)[Locale];
