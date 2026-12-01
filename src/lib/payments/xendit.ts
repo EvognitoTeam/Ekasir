@@ -147,9 +147,9 @@ async function xenditFetch(
   }
 }
 
-async function parseJsonResponse(response: Response): Promise<XenditPaymentRequest> {
+async function parseJsonResponse<T = XenditPaymentRequest>(response: Response): Promise<T> {
   try {
-    return (await response.json()) as XenditPaymentRequest;
+    return (await response.json()) as T;
   } catch {
     throw new XenditApiError(
       424,
@@ -384,6 +384,89 @@ export async function getXenditPaymentRequest(
       {
         httpStatus: response.status,
         paymentRequestId: normalizedId,
+      },
+    );
+  }
+
+  return data;
+}
+
+
+export type XenditSimulationResponse = {
+  status?: string;
+  message?: string;
+  error_code?: string;
+  errors?: unknown;
+};
+
+export function isXenditTestModeEnabled(): boolean {
+  return normalizeString(process.env.XENDIT_TEST_MODE).toLowerCase() === 'true';
+}
+
+export async function simulateXenditPaymentRequest({
+  paymentRequestId,
+  amount,
+}: {
+  paymentRequestId: string;
+  amount: number;
+}): Promise<XenditSimulationResponse> {
+  if (!isXenditTestModeEnabled()) {
+    throw new XenditApiError(
+      403,
+      'Xendit Test Mode dinonaktifkan. Set XENDIT_TEST_MODE=true hanya pada environment pengujian.',
+      'XENDIT_TEST_MODE_DISABLED',
+    );
+  }
+
+  const secretKey = getXenditSecretKey();
+  const normalizedId = normalizeString(paymentRequestId);
+  const safeAmount = Math.floor(Number(amount));
+
+  if (!normalizedId) {
+    throw new XenditApiError(
+      400,
+      'payment_request_id Xendit wajib diisi.',
+      'XENDIT_PAYMENT_REQUEST_ID_REQUIRED',
+    );
+  }
+
+  if (!Number.isFinite(safeAmount) || safeAmount <= 0) {
+    throw new XenditApiError(
+      400,
+      'Nominal simulasi harus lebih dari 0.',
+      'XENDIT_SIMULATION_INVALID_AMOUNT',
+      { amount },
+    );
+  }
+
+  const response = await xenditFetch(
+    `${XENDIT_API_BASE_URL}/v3/payment_requests/${encodeURIComponent(normalizedId)}/simulate`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: getAuthorizationHeader(secretKey),
+        'api-version': XENDIT_API_VERSION,
+      },
+      body: JSON.stringify({
+        amount: safeAmount,
+      }),
+    },
+  );
+
+  const data = await parseJsonResponse<XenditSimulationResponse>(response);
+
+  if (!response.ok) {
+    throw new XenditApiError(
+      response.status >= 500 ? 424 : response.status,
+      normalizeString(data.message) ||
+        `Xendit gagal menjalankan simulasi pembayaran (HTTP ${response.status}).`,
+      normalizeString(data.error_code) || 'XENDIT_SIMULATION_FAILED',
+      {
+        httpStatus: response.status,
+        paymentRequestId: normalizedId,
+        errors: data.errors ?? null,
       },
     );
   }
