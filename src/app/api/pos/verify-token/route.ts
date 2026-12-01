@@ -1,128 +1,361 @@
-import { NextResponse } from 'next/server';
-import { db } from '@/db';
-import { mitra, users } from '@/db/schema';
-import { and, eq, isNull } from 'drizzle-orm';
-import { SignJWT } from 'jose';
+import {
+  NextResponse,
+} from 'next/server';
 
-export const dynamic = 'force-dynamic';
+import {
+  and,
+  eq,
+  isNull,
+} from 'drizzle-orm';
 
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'rahasia-super-aman-evokasir-2026',
-);
+import {
+  db,
+} from '@/db';
 
-export async function POST(request: Request) {
+import {
+  mitra,
+  users,
+} from '@/db/schema';
+
+import {
+  createKaloSessionToken,
+  setKaloSessionCookie,
+} from '@/lib/auth/session';
+
+export const dynamic =
+  'force-dynamic';
+
+function toPositiveInteger(
+  value: unknown,
+): number | null {
+  const parsed =
+    Number(value);
+
+  return Number.isInteger(
+    parsed,
+  ) &&
+    parsed > 0
+    ? parsed
+    : null;
+}
+
+export async function POST(
+  request: Request,
+) {
   try {
-    const { token, slug } = await request.json();
+    const body =
+      await request.json();
+
+    const token =
+      String(
+        body?.token ?? '',
+      ).trim();
+
+    const requestedSlug =
+      String(
+        body?.slug ?? '',
+      ).trim();
+
+    const expectedUserId =
+      toPositiveInteger(
+        body?.expectedUserId,
+      );
 
     if (!token) {
       return NextResponse.json(
-        { success: false, message: 'Harap login terlebih dahulu' },
-        { status: 400 },
-      );
-    }
-    if (!slug) {
-      return NextResponse.json(
-        { success: false, message: 'Slug toko wajib diisi' },
-        { status: 400 },
+        {
+          success: false,
+          message:
+            'QR Login tidak terbaca.',
+        },
+        {
+          status: 400,
+        },
       );
     }
 
-    const foundUser = await db
-      .select({
-        id: users.id,
-        name: users.name,
-        email: users.email,
-        role: users.role,
-        mitra_id: users.mitra_id,
-        branch_id: users.branch_id,
-        mitra_slug: mitra.mitra_slug,
-        memberId: users.memberId ?? null,
-        member_id: users.memberId ?? null,
-      })
-      .from(users)
-      .innerJoin(mitra, eq(users.mitra_id, mitra.id))
-      .where(and(eq(users.token, token), isNull(users.deletedAt)))
-      .limit(1);
+    /*
+     * Token QR staf bersifat unik dan sudah dibuat saat akun staf dibuat.
+     * Login global tidak membutuhkan slug karena mitra dapat diketahui
+     * langsung dari user pemilik token.
+     */
+    const conditions = [
+      eq(
+        users.token,
+        token,
+      ),
+      isNull(
+        users.deletedAt,
+      ),
+    ];
 
-    if (foundUser.length === 0) {
+    if (
+      expectedUserId !==
+      null
+    ) {
+      conditions.push(
+        eq(
+          users.id,
+          expectedUserId,
+        ),
+      );
+    }
+
+    const foundUser =
+      await db
+        .select({
+          id:
+            users.id,
+          name:
+            users.name,
+          email:
+            users.email,
+          role:
+            users.role,
+          mitraId:
+            users.mitra_id,
+          branchId:
+            users.branch_id,
+          memberId:
+            users.memberId,
+          mitraSlug:
+            mitra.mitra_slug,
+          mitraName:
+            mitra.mitra_name,
+        })
+        .from(
+          users,
+        )
+        .innerJoin(
+          mitra,
+          eq(
+            users.mitra_id,
+            mitra.id,
+          ),
+        )
+        .where(
+          and(
+            ...conditions,
+          ),
+        )
+        .limit(
+          1,
+        );
+
+    if (
+      foundUser.length ===
+      0
+    ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'Akses ditolak. QR Code tidak dikenali atau sudah tidak aktif.',
+          message:
+            expectedUserId
+              ? 'QR ini bukan milik akun yang sedang dipilih atau QR sudah tidak aktif.'
+              : 'QR Code tidak dikenali atau sudah tidak aktif.',
         },
-        { status: 401 },
+        {
+          status: 401,
+        },
       );
     }
 
-    const user = foundUser[0];
+    const user =
+      foundUser[0];
 
-    if (user.mitra_slug !== slug) {
+    /*
+     * Ketika endpoint dipakai dari halaman cashier/kitchen tenant,
+     * pertahankan validasi tenant lama.
+     *
+     * Pada /login global requestedSlug kosong sehingga QR dapat
+     * menentukan sendiri toko/mitra dari pemilik token.
+     */
+    if (
+      requestedSlug &&
+      user.mitraSlug !==
+        requestedSlug
+    ) {
       return NextResponse.json(
         {
           success: false,
-          message: 'QR staf ini tidak terdaftar pada toko yang sedang dibuka.',
+          message:
+            'QR staf ini tidak terdaftar pada toko yang sedang dibuka.',
         },
-        { status: 403 },
+        {
+          status: 403,
+        },
       );
     }
 
-    const normalizedRole = user.role.toLowerCase();
-    if (!['cashier','kitchen'].includes(normalizedRole)) {
+    const normalizedRole =
+      String(
+        user.role ?? '',
+      ).toLowerCase();
+
+    if (
+      ![
+        'owner',
+        'cashier',
+        'kitchen',
+      ].includes(
+        normalizedRole,
+      )
+    ) {
       return NextResponse.json(
-        { success: false, message: 'Akun ini tidak memiliki akses kasir.' },
-        { status: 403 },
+        {
+          success: false,
+          message:
+            'QR akun ini tidak memiliki akses operasional KALOO POS.',
+        },
+        {
+          status: 403,
+        },
       );
     }
 
     await db
-      .update(users)
-      .set({ is_login: true, login_at: new Date() })
-      .where(eq(users.id, user.id));
+      .update(
+        users,
+      )
+      .set({
+        is_login:
+          true,
+        login_at:
+          new Date(),
+        updatedAt:
+          new Date(),
+      })
+      .where(
+        eq(
+          users.id,
+          user.id,
+        ),
+      );
 
-    const sessionToken = await new SignJWT({
-      userId: user.id,
-      mitraId: user.mitra_id,
-      branchId: user.branch_id ?? null,
-      slug: user.mitra_slug,
-      role: user.role,
-      name: user.name,
-      email: user.email,
-      authSource: 'staff-qr',
-      memberId: user.memberId ?? null,
-      member_id: user.memberId ?? null,
-    })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setIssuedAt()
-      .setExpirationTime('12h')
-      .sign(SECRET_KEY);
+    const sessionToken =
+      await createKaloSessionToken(
+        {
+          userId:
+            Number(
+              user.id,
+            ),
+          mitraId:
+            Number(
+              user.mitraId,
+            ),
+          branchId:
+            user.branchId ??
+            null,
+          slug:
+            user.mitraSlug,
+          role:
+            user.role,
+          name:
+            user.name,
+          email:
+            user.email,
+          memberId:
+            user.memberId ??
+            null,
+        },
+      );
 
-    const response = NextResponse.json({
-      success: true,
-      data: {
-        id: user.id,
-        name: user.name,
-        role: normalizedRole,
-        branchId: user.branch_id ?? null,
-        branch_id: user.branch_id ?? null,
-        memberId: user.memberId ?? null,
-        member_id: user.memberId ?? null,
-      },
-    });
+    const response =
+      NextResponse.json(
+        {
+          success:
+            true,
+          message:
+            'QR Login berhasil.',
+          user: {
+            id:
+              user.id,
+            name:
+              user.name,
+            email:
+              user.email,
+            role:
+              user.role,
+            slug:
+              user.mitraSlug,
+            mitraName:
+              user.mitraName,
+            mitraId:
+              user.mitraId,
+            mitra_id:
+              user.mitraId,
+            branchId:
+              user.branchId ??
+              null,
+            branch_id:
+              user.branchId ??
+              null,
+            memberId:
+              user.memberId ??
+              null,
+          },
 
-    response.cookies.set('ekasir_session', sessionToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 12,
-      path: '/',
-    });
+          /*
+           * data dipertahankan untuk kompatibilitas CashierProvider
+           * dan Kitchen page yang sudah memakai endpoint ini.
+           */
+          data: {
+            id:
+              user.id,
+            name:
+              user.name,
+            email:
+              user.email,
+            role:
+              normalizedRole,
+            slug:
+              user.mitraSlug,
+            mitraName:
+              user.mitraName,
+            branchId:
+              user.branchId ??
+              null,
+            branch_id:
+              user.branchId ??
+              null,
+            memberId:
+              user.memberId ??
+              null,
+            member_id:
+              user.memberId ??
+              null,
+          },
+        },
+      );
 
-    return response;
-  } catch (error) {
-    console.error('Verify Token Error:', error);
+    /*
+     * Bersihkan cookie legacy jika masih tertinggal di browser.
+     */
+    response.cookies.delete(
+      'ekasir_session',
+    );
+
+    return setKaloSessionCookie(
+      response,
+      sessionToken,
+    );
+  } catch (
+    error
+  ) {
+    console.error(
+      '[VERIFY_STAFF_QR_ERROR]',
+      error,
+    );
+
     return NextResponse.json(
-      { success: false, message: 'Internal Server Error' },
-      { status: 500 },
+      {
+        success: false,
+        message:
+          'Terjadi kesalahan saat memverifikasi QR Login.',
+      },
+      {
+        status: 500,
+      },
     );
   }
 }

@@ -9,7 +9,7 @@ const SECRET_KEY = new TextEncoder().encode(process.env.JWT_SECRET);
 
 export async function GET() {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
+  const token = cookieStore.get('kaloopos')?.value;
   if (!token) return NextResponse.json({ success: false }, { status: 401 });
   
   const verified = await jwtVerify(token, SECRET_KEY);
@@ -38,7 +38,7 @@ export async function GET() {
 export async function POST(request: Request) {
   const body = await request.json();
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
+  const token = cookieStore.get('kaloopos')?.value;
   if (!token) return NextResponse.json({ success: false }, { status: 401 });
   
   const verified = await jwtVerify(token, SECRET_KEY);

@@ -48,12 +48,23 @@ type TierBasis =
   | 'lifetime_spending'
   | 'lifetime_points';
 
+type PointRounding =
+  | 'floor'
+  | 'round'
+  | 'ceil';
+
+type EarningBase =
+  | 'subtotal'
+  | 'grand_total';
+
 type LoyaltySettingsPayload = {
   isEnabled?: unknown;
   earningMode?: unknown;
   tierBasis?: unknown;
   earningAmount?: unknown;
   earningPoints?: unknown;
+  earningBase?: unknown;
+  pointRounding?: unknown;
   minimumTransaction?: unknown;
   maximumPointsPerOrder?: unknown;
   redemptionValue?: unknown;
@@ -74,6 +85,7 @@ type LoyaltyTierPayload = {
   earningPercentage?: unknown;
   sortOrder?: unknown;
   isActive?: unknown;
+  badgeColor?: unknown;
 };
 
 type LoyaltyRequestBody = {
@@ -106,6 +118,8 @@ type RawSettingsRow = {
   points_allow_with_coupon: number;
   points_expiration_enabled: number;
   points_expiration_days: number | null;
+  points_include_tax_service: number;
+  points_rounding_mode: PointRounding;
 };
 
 type RawTierRow = {
@@ -117,6 +131,7 @@ type RawTierRow = {
   minimum_spending: string | number;
   minimum_lifetime_points: number;
   earning_percentage: string | number;
+  badge_color: string | null;
   sort_order: number;
   is_active: number;
 };
@@ -267,6 +282,38 @@ function normalizeTierBasis(
     : 'lifetime_spending';
 }
 
+function normalizePointRounding(
+  value: unknown,
+): PointRounding {
+  if (value === 'round') {
+    return 'round';
+  }
+
+  if (value === 'ceil') {
+    return 'ceil';
+  }
+
+  return 'floor';
+}
+
+function normalizeEarningBase(
+  value: unknown,
+): EarningBase {
+  return value === 'grand_total'
+    ? 'grand_total'
+    : 'subtotal';
+}
+
+function normalizeBadgeColor(
+  value: unknown,
+): string {
+  const color = normalizeString(value);
+
+  return /^#[0-9a-fA-F]{6}$/.test(color)
+    ? color.toUpperCase()
+    : '#7C8A7F';
+}
+
 function normalizeTierCode(
   value: unknown,
 ): string {
@@ -290,7 +337,7 @@ Promise<AuthPayload | null> {
 
   const token =
     cookieStore.get(
-      'ekasir_session',
+      'kaloopos',
     )?.value;
 
   if (!token) {
@@ -484,7 +531,20 @@ function mapSettingsRow(
     earningAmount:
       Number(
         row?.points_earn_rate ??
-          10000,
+          100,
+      ),
+
+    earningBase:
+      Number(
+        row?.points_include_tax_service ??
+          0,
+      ) === 1
+        ? 'grand_total'
+        : 'subtotal',
+
+    pointRounding:
+      normalizePointRounding(
+        row?.points_rounding_mode,
       ),
 
     earningPoints:
@@ -570,6 +630,10 @@ function mapTierRow(
         row.earning_percentage ??
           0,
       ),
+    badgeColor:
+      normalizeBadgeColor(
+        row.badge_color,
+      ),
     sortOrder:
       Number(
         row.sort_order ??
@@ -652,7 +716,9 @@ export async function GET(
             points_max_discount_percent,
             points_allow_with_coupon,
             points_expiration_enabled,
-            points_expiration_days
+            points_expiration_days,
+            points_include_tax_service,
+            points_rounding_mode
           FROM settings
           WHERE mitra_id =
             ${mitraId}
@@ -679,6 +745,7 @@ export async function GET(
             minimum_spending,
             minimum_lifetime_points,
             earning_percentage,
+            badge_color,
             sort_order,
             is_active
           FROM loyalty_tiers
@@ -860,14 +927,20 @@ export async function PUT(
     const settings =
       body.settings;
 
-    const earningMode =
-      normalizeEarningMode(
-        settings.earningMode,
+    const earningMode: EarningMode =
+      'tier_percentage';
+
+    const tierBasis: TierBasis =
+      'lifetime_spending';
+
+    const earningBase =
+      normalizeEarningBase(
+        settings.earningBase,
       );
 
-    const tierBasis =
-      normalizeTierBasis(
-        settings.tierBasis,
+    const pointRounding =
+      normalizePointRounding(
+        settings.pointRounding,
       );
 
     const normalizedTiers =
@@ -910,6 +983,10 @@ export async function PUT(
             isActive:
               normalizeBoolean(
                 tier.isActive,
+              ),
+            badgeColor:
+              normalizeBadgeColor(
+                tier.badgeColor,
               ),
           };
         },
@@ -970,8 +1047,13 @@ export async function PUT(
     const earningAmount =
       normalizePositiveInteger(
         settings.earningAmount,
-        10000,
+        100,
       );
+
+    const includeTaxService =
+      earningBase === 'grand_total'
+        ? 1
+        : 0;
 
     const earningPoints =
       normalizePositiveInteger(
@@ -1105,6 +1187,10 @@ export async function PUT(
                   ${expirationEnabled},
                 points_expiration_days =
                   ${expirationDays},
+                points_include_tax_service =
+                  ${includeTaxService},
+                points_rounding_mode =
+                  ${pointRounding},
                 points_updated_at =
                   CURRENT_TIMESTAMP,
                 updated_at =
@@ -1135,6 +1221,7 @@ export async function PUT(
                 points_expiration_days,
                 points_require_paid_order,
                 points_include_tax_service,
+                points_rounding_mode,
                 points_updated_at,
                 created_at,
                 updated_at
@@ -1157,7 +1244,8 @@ export async function PUT(
                 ${expirationEnabled},
                 ${expirationDays},
                 1,
-                0,
+                ${includeTaxService},
+                ${pointRounding},
                 CURRENT_TIMESTAMP,
                 CURRENT_TIMESTAMP,
                 CURRENT_TIMESTAMP
@@ -1201,6 +1289,7 @@ export async function PUT(
                 minimum_spending,
                 minimum_lifetime_points,
                 earning_percentage,
+                badge_color,
                 sort_order,
                 is_active,
                 created_at,
@@ -1215,6 +1304,7 @@ export async function PUT(
                 ${tier.minimumSpending},
                 ${tier.minimumLifetimePoints},
                 ${tier.earningPercentage},
+                ${tier.badgeColor},
                 ${tier.sortOrder},
                 ${
                   tier.isActive

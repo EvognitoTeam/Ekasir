@@ -1,3 +1,4 @@
+import './cashier-theme.css';
 import type {
   ReactNode,
 } from 'react';

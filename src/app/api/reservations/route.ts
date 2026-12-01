@@ -10,7 +10,7 @@ const SECRET_KEY = new TextEncoder().encode(
 );
 
 async function getPayload() {
-  const token = (await cookies()).get('ekasir_session')?.value;
+  const token = (await cookies()).get('kaloopos')?.value;
   if (!token) return null;
   try {
     return (await jwtVerify(token, SECRET_KEY)).payload as { branchId?: number | string };
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       updatedAt: new Date(),
     });
 
-    await db.update(tableList).set({ status: 4, updatedAt: new Date() }).where(eq(tableList.id, Number(body.table_id)));
+    await db.update(tableList).set({ status: 3, floor_status_override: null, updatedAt: new Date() }).where(eq(tableList.id, Number(body.table_id)));
 
     return NextResponse.json({ success: true, message: 'Reservasi berhasil ditambahkan' });
   } catch (error) {
@@ -151,10 +151,10 @@ export async function PUT(request: Request) {
     await db.update(reservations).set({ status: body.status, updatedAt: new Date() }).where(eq(reservations.id, Number(body.id)));
 
     if (body.status === 'confirmed') {
-      await db.update(tableList).set({ status: 4, updatedAt: new Date() }).where(eq(tableList.id, target[0].table_id!));
+      await db.update(tableList).set({ status: 3, floor_status_override: null, updatedAt: new Date() }).where(eq(tableList.id, target[0].table_id!));
     }
     if (['canceled', 'completed', 'no_show'].includes(body.status)) {
-      await db.update(tableList).set({ status: 1, updatedAt: new Date() }).where(eq(tableList.id, target[0].table_id!));
+      await db.update(tableList).set({ status: 1, floor_status_override: null, updatedAt: new Date() }).where(eq(tableList.id, target[0].table_id!));
     }
 
     return NextResponse.json({ success: true, message: 'Status reservasi diperbarui' });

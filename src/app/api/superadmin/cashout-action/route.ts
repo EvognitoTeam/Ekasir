@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   try {
     // 1. Verifikasi Superadmin
     const cookieStore = await cookies();
-    const token = cookieStore.get('ekasir_session')?.value;
+    const token = cookieStore.get('kaloopos')?.value;
     if (!token) return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
 
     const { payload } = await jwtVerify(token, SECRET_KEY);

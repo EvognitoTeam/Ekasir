@@ -63,6 +63,32 @@ function normalizeNullableString(
     : null;
 }
 
+function normalizeBoolean(
+  value: unknown,
+): boolean {
+  return (
+    value === true ||
+    value === 1 ||
+    value === '1' ||
+    value === 'true'
+  );
+}
+
+function normalizeTime(
+  value: unknown,
+): string | null {
+  const normalized =
+    normalizeString(value);
+
+  if (!normalized) {
+    return null;
+  }
+
+  return /^([01]\d|2[0-3]):[0-5]\d$/.test(normalized)
+    ? normalized
+    : null;
+}
+
 function toPositiveInteger(
   value: unknown,
 ): number | null {
@@ -595,6 +621,25 @@ export async function POST(
         body?.phone,
       );
 
+    const is24Hours =
+      normalizeBoolean(
+        body?.is_24_hours,
+      );
+
+    const openingTime =
+      is24Hours
+        ? null
+        : normalizeTime(
+            body?.opening_time,
+          );
+
+    const closingTime =
+      is24Hours
+        ? null
+        : normalizeTime(
+            body?.closing_time,
+          );
+
     /**
      * ======================================================
      * MITRA PROTECTION
@@ -663,6 +708,19 @@ export async function POST(
       );
     }
 
+    if (
+      !is24Hours &&
+      (!openingTime || !closingTime)
+    ) {
+      return jsonError(
+        400,
+
+        'Jam buka dan jam tutup wajib diisi jika outlet tidak beroperasi 24 jam.',
+
+        'BRANCH_OPERATING_HOURS_REQUIRED',
+      );
+    }
+
     /**
      * ======================================================
      * GENERATE UNIQUE CODE
@@ -703,6 +761,15 @@ export async function POST(
         address,
 
         phone,
+
+        opening_time:
+          openingTime,
+
+        closing_time:
+          closingTime,
+
+        is_24_hours:
+          is24Hours,
 
         createdAt:
           new Date(),
@@ -834,6 +901,25 @@ export async function PUT(
         body?.phone,
       );
 
+    const is24Hours =
+      normalizeBoolean(
+        body?.is_24_hours,
+      );
+
+    const openingTime =
+      is24Hours
+        ? null
+        : normalizeTime(
+            body?.opening_time,
+          );
+
+    const closingTime =
+      is24Hours
+        ? null
+        : normalizeTime(
+            body?.closing_time,
+          );
+
     /**
      * ======================================================
      * MITRA PROTECTION
@@ -918,6 +1004,19 @@ export async function PUT(
       );
     }
 
+    if (
+      !is24Hours &&
+      (!openingTime || !closingTime)
+    ) {
+      return jsonError(
+        400,
+
+        'Jam buka dan jam tutup wajib diisi jika outlet tidak beroperasi 24 jam.',
+
+        'BRANCH_OPERATING_HOURS_REQUIRED',
+      );
+    }
+
     /**
      * ======================================================
      * CARI TARGET
@@ -998,6 +1097,15 @@ export async function PUT(
         address,
 
         phone,
+
+        opening_time:
+          openingTime,
+
+        closing_time:
+          closingTime,
+
+        is_24_hours:
+          is24Hours,
 
         updatedAt:
           new Date(),

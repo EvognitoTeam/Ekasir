@@ -58,6 +58,7 @@ type AddonGroup = {
   name: string;
   isRequired?: number | string | boolean;
   maxSelected?: number | string;
+  group_type?: "addon" | "variant" | string;
 };
 
 type AddonItem = {
@@ -82,6 +83,7 @@ const copy = {
     newItem: "Item baru",
 
     center: "Pusat",
+    outlet: "Outlet",
     groups: "Grup addon",
     items: "Item addon",
     requiredGroups: "Grup wajib",
@@ -115,6 +117,11 @@ const copy = {
     updateItem: "Update item addon",
 
     groupName: "Nama grup",
+    groupType: "Tipe grup",
+    addonType: "Addon / Modifier",
+    variantType: "Variant produk",
+    addonTypeHelp: "Pilihan tambahan seperti level pedas, topping, temperature, atau modifier lain.",
+    variantTypeHelp: "Varian inti produk seperti ukuran/cup size yang dapat dipakai pada Variant Eligibility promo.",
     behavior: "Sifat pilihan",
     maxSelected: "Maksimal pilihan",
     itemName: "Nama item",
@@ -150,6 +157,7 @@ const copy = {
     newItem: "New item",
 
     center: "Main",
+    outlet: "Outlet",
     groups: "Add-on groups",
     items: "Add-on items",
     requiredGroups: "Required groups",
@@ -183,6 +191,11 @@ const copy = {
     updateItem: "Update add-on item",
 
     groupName: "Group name",
+    groupType: "Group type",
+    addonType: "Add-on / Modifier",
+    variantType: "Product variant",
+    addonTypeHelp: "Extra choices such as spice level, toppings, temperature, or other modifiers.",
+    variantTypeHelp: "Core product variants such as size/cup size that can be used by promotion Variant Eligibility.",
     behavior: "Selection behavior",
     maxSelected: "Maximum selections",
     itemName: "Item name",
@@ -258,6 +271,7 @@ export default function AdminAddonPage() {
 
   const [groupForm, setGroupForm] = useState({
     name: "",
+    groupType: "addon" as "addon" | "variant",
     isRequired: "0",
     maxSelected: "1",
   });
@@ -399,11 +413,13 @@ export default function AdminAddonPage() {
       group
         ? {
             name: group.name,
+            groupType: group.group_type === "variant" ? "variant" : "addon",
             isRequired: boolValue(group.isRequired) ? "1" : "0",
             maxSelected: String(group.maxSelected ?? "1"),
           }
         : {
             name: "",
+            groupType: "addon",
             isRequired: "0",
             maxSelected: "1",
           },
@@ -522,6 +538,10 @@ export default function AdminAddonPage() {
     }
   };
 
+  const activeBranchName = activeBranchId
+    ? branches.find((branch) => String(branch.id) === activeBranchId)?.name ?? t.center
+    : t.center;
+
   if (isLoading && !groups.length && !items.length) {
     return (
       <div className="flex min-h-[520px] flex-col items-center justify-center">
@@ -529,7 +549,7 @@ export default function AdminAddonPage() {
           <Loader2 className="h-5 w-5 animate-spin" />
         </div>
 
-        <p className="mt-4 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
+        <p className="mt-4 text-xs font-extrabold uppercase tracking-[0.18em] text-black/30">
           {t.refreshing}
         </p>
       </div>
@@ -538,374 +558,335 @@ export default function AdminAddonPage() {
 
   return (
     <div className="space-y-6 pb-16">
-      {/* HEADER */}
-      <section className="flex flex-col gap-5 border-b border-black/[0.08] pb-7 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-            <Tag size={13} />
-            {t.eyebrow}
-          </div>
+      {/* MODIFIER STUDIO HERO */}
+      <section className="relative overflow-hidden rounded-[32px] bg-[#171916] px-5 py-6 text-white shadow-[0_24px_70px_rgba(17,20,16,0.16)] sm:px-7 sm:py-7 xl:px-8">
+        <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full border border-white/[0.06]" />
+        <div className="pointer-events-none absolute -right-6 top-10 h-40 w-40 rounded-full bg-white/[0.035]" />
 
-          <h2 className="mt-3 text-4xl font-semibold tracking-[-0.055em] sm:text-5xl">
-            {t.title}
-          </h2>
-
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-black/40">
-            {t.subtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void fetchData()}
-            disabled={isLoading}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold shadow-sm transition hover:border-black/20 disabled:opacity-50"
-          >
-            <RefreshCw
-              size={14}
-              className={isLoading ? "animate-spin" : ""}
-            />
-
-            {isLoading ? t.refreshing : t.refresh}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openGroupDrawer()}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold shadow-sm transition hover:border-black/20"
-          >
-            <Plus size={14} />
-            {t.newGroup}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => openItemDrawer(selectedGroupId)}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-black px-4 text-xs font-extrabold text-white transition hover:bg-[#262626]"
-          >
-            <Plus size={14} />
-            {t.newItem}
-          </button>
-        </div>
-      </section>
-
-      {/* BRANCH */}
-      <section className="overflow-x-auto">
-        <div className="flex min-w-max gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveBranchId("")}
-            className={[
-              "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[11px] font-extrabold transition",
-              activeBranchId === ""
-                ? "border-black bg-black text-white"
-                : "border-black/[0.08] bg-white text-black/45 hover:text-black",
-            ].join(" ")}
-          >
-            <Store size={13} />
-            {t.center}
-          </button>
-
-          {branches.map((branch) => (
-            <button
-              type="button"
-              key={String(branch.id)}
-              onClick={() => setActiveBranchId(String(branch.id))}
-              className={[
-                "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[11px] font-extrabold transition",
-                activeBranchId === String(branch.id)
-                  ? "border-black bg-black text-white"
-                  : "border-black/[0.08] bg-white text-black/45 hover:text-black",
-              ].join(" ")}
-            >
-              <Store size={13} />
-              {branch.name}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* METRICS */}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <Metric
-          icon={Layers3}
-          label={t.groups}
-          value={String(groups.length)}
-          dark
-        />
-
-        <Metric
-          icon={Tag}
-          label={t.items}
-          value={String(items.length)}
-        />
-
-        <Metric
-          icon={Check}
-          label={t.requiredGroups}
-          value={String(requiredGroups)}
-        />
-
-        <Metric
-          icon={Package}
-          label={t.trackedItems}
-          value={String(trackedItems)}
-        />
-      </section>
-
-      {/* STUDIO */}
-      <section className="grid min-h-[520px] overflow-hidden rounded-[26px] border border-black/[0.08] bg-white lg:grid-cols-[320px_minmax(0,1fr)]">
-        {/* GROUP RAIL */}
-        <aside className="border-b border-black/[0.08] bg-[#f4f4f0] p-4 lg:border-b-0 lg:border-r">
-          <div className="relative">
-            <Search
-              size={14}
-              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-black/25"
-            />
-
-            <input
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              placeholder={t.searchGroup}
-              className="h-10 w-full rounded-xl border border-black/[0.08] bg-white pl-9 pr-3 text-xs font-semibold outline-none focus:border-black/20"
-            />
-          </div>
-
-          <div className="mt-4 space-y-2">
-            {filteredGroups.length ? (
-              filteredGroups.map((group) => {
-                const selected =
-                  String(group.id) === selectedGroupId;
-
-                const itemCount = items.filter(
-                  (item) =>
-                    String(item.category_id) ===
-                    String(group.id),
-                ).length;
-
-                return (
-                  <button
-                    type="button"
-                    key={String(group.id)}
-                    onClick={() =>
-                      setSelectedGroupId(String(group.id))
-                    }
-                    className={[
-                      "flex w-full items-center gap-3 rounded-[16px] border p-3 text-left transition",
-                      selected
-                        ? "border-black bg-black text-white"
-                        : "border-black/[0.06] bg-white text-black hover:border-black/15",
-                    ].join(" ")}
-                  >
-                    <span
-                      className={[
-                        "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl",
-                        selected
-                          ? "bg-white/10 text-white/65"
-                          : "bg-[#f3f3ef] text-black/40",
-                      ].join(" ")}
-                    >
-                      <Layers3 size={14} />
-                    </span>
-
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-extrabold">
-                        {group.name}
-                      </span>
-
-                      <span
-                        className={[
-                          "mt-1 block text-[9px]",
-                          selected
-                            ? "text-white/35"
-                            : "text-black/30",
-                        ].join(" ")}
-                      >
-                        {itemCount} {t.items.toLowerCase()} ·{" "}
-                        {boolValue(group.isRequired)
-                          ? t.required
-                          : t.optional}
-                      </span>
-                    </span>
-
-                    <ChevronRight
-                      size={13}
-                      className={
-                        selected
-                          ? "text-white/30"
-                          : "text-black/20"
-                      }
-                    />
-                  </button>
-                );
-              })
-            ) : (
-              <div className="px-4 py-10 text-center text-xs text-black/30">
-                {t.emptyGroup}
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* GROUP CONTENT */}
-        <div className="p-5 sm:p-6">
-          {selectedGroup ? (
-            <>
-              <div className="flex flex-col gap-4 border-b border-black/[0.08] pb-5 sm:flex-row sm:items-start sm:justify-between">
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-2xl font-semibold tracking-[-0.04em]">
-                      {selectedGroup.name}
-                    </h3>
-
-                    <span className="rounded-full bg-[#f3f3ef] px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.08em] text-black/45">
-                      {boolValue(selectedGroup.isRequired)
-                        ? t.required
-                        : t.optional}
-                    </span>
-                  </div>
-
-                  <p className="mt-2 text-xs text-black/35">
-                    {t.max}: {selectedGroup.maxSelected ?? 1}{" "}
-                    {t.selection}
-                  </p>
-                </div>
-
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => openGroupDrawer(selectedGroup)}
-                    className="inline-flex h-10 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-3 text-[10px] font-extrabold text-black/50"
-                  >
-                    <Edit3 size={13} />
-                    {t.editGroup}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      openItemDrawer(String(selectedGroup.id))
-                    }
-                    className="inline-flex h-10 items-center gap-2 rounded-xl bg-black px-3 text-[10px] font-extrabold text-white"
-                  >
-                    <Plus size={13} />
-                    {t.addItemToGroup}
-                  </button>
-                </div>
+        <div className="relative">
+          <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
+            <div className="max-w-2xl">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-white/45">
+                <Tag size={15} />
+                {t.eyebrow}
               </div>
 
-              <div className="mt-5">
-                <div className="mb-4">
-                  <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-                    {t.groupDetail}
-                  </p>
+              <h2 className="mt-4 text-3xl font-semibold tracking-[-0.045em] sm:text-4xl xl:text-[44px]">
+                {t.title}
+              </h2>
 
-                  <p className="mt-1 text-xs text-black/35">
-                    {t.groupDetailDesc}
-                  </p>
-                </div>
+              <p className="mt-3 max-w-xl text-sm leading-6 text-white/55 sm:text-[15px]">
+                {t.subtitle}
+              </p>
+            </div>
 
-                {selectedItems.length ? (
-                  <div className="grid gap-3 xl:grid-cols-2">
-                    {selectedItems.map((item, index) => {
-                      const trackStock = boolValue(
-                        item.is_track_stock,
-                      );
+            <div className="flex flex-wrap gap-2 xl:justify-end">
+              <button
+                type="button"
+                onClick={() => void fetchData()}
+                disabled={isLoading}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
+              >
+                <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />
+                {isLoading ? t.refreshing : t.refresh}
+              </button>
 
-                      return (
-                        <motion.article
-                          key={String(item.id)}
-                          initial={{ opacity: 0, y: 5 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{
-                            delay: Math.min(index * 0.03, 0.15),
-                          }}
-                          className="rounded-[20px] border border-black/[0.07] bg-[#fafaf8] p-4"
-                        >
-                          <div className="flex items-start justify-between gap-4">
-                            <div className="flex min-w-0 items-start gap-3">
-                              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-black/40 ring-1 ring-black/[0.07]">
-                                <CircleDot size={14} />
-                              </span>
+              <button
+                type="button"
+                onClick={() => openGroupDrawer()}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 text-xs font-bold text-white transition hover:bg-white/10"
+              >
+                <Plus size={15} />
+                {t.newGroup}
+              </button>
 
-                              <div className="min-w-0">
-                                <p className="truncate text-sm font-extrabold">
-                                  {item.name}
-                                </p>
+              <button
+                type="button"
+                onClick={() => openItemDrawer(selectedGroupId)}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-xs font-extrabold text-black transition hover:bg-[#f0f0eb]"
+              >
+                <Plus size={15} />
+                {t.newItem}
+              </button>
+            </div>
+          </div>
 
-                                <p className="mt-1 text-[10px] font-bold text-black/35">
-                                  + {formatCurrency(item.price, locale)}
-                                </p>
-                              </div>
-                            </div>
+          <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <Metric icon={Layers3} label={t.groups} value={String(groups.length)} dark />
+            <Metric icon={Tag} label={t.items} value={String(items.length)} dark />
+            <Metric icon={Check} label={t.requiredGroups} value={String(requiredGroups)} dark />
+            <Metric icon={Package} label={t.trackedItems} value={String(trackedItems)} dark />
+          </div>
+        </div>
+      </section>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openItemDrawer(
-                                  String(selectedGroup.id),
-                                  item,
-                                )
-                              }
-                              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-black/[0.08] bg-white text-black/35"
-                              aria-label={t.editItem}
-                            >
-                              <Edit3 size={12} />
-                            </button>
-                          </div>
+      {/* OUTLET CONTEXT */}
+      <section className="rounded-[26px] border border-black/[0.08] bg-white p-4 shadow-[0_12px_32px_rgba(0,0,0,0.035)] sm:p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f2f3ee] text-black/55">
+              <Store size={17} />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.12em] text-black/35">{t.outlet}</p>
+              <p className="mt-0.5 text-base font-extrabold text-black">{activeBranchName}</p>
+            </div>
+          </div>
 
-                          <div className="mt-4 flex items-center justify-between border-t border-black/[0.06] pt-3">
-                            <span className="text-[9px] font-extrabold uppercase tracking-[0.1em] text-black/30">
-                              {t.stock}
-                            </span>
+          <div className="overflow-x-auto pb-1 lg:max-w-[70%]">
+            <div className="flex min-w-max items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveBranchId("")}
+                className={[
+                  "inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-xs font-bold transition",
+                  activeBranchId === ""
+                    ? "border-black bg-black text-white"
+                    : "border-black/[0.08] bg-[#fafaf8] text-black/50 hover:border-black/20 hover:text-black",
+                ].join(" ")}
+              >
+                <Store size={14} />
+                {t.center}
+              </button>
 
-                            <span className="text-[10px] font-extrabold text-black/50">
-                              {trackStock
-                                ? item.stock ?? 0
-                                : t.unlimited}
-                            </span>
-                          </div>
-                        </motion.article>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="flex min-h-[260px] flex-col items-center justify-center rounded-[20px] border border-dashed border-black/[0.08] bg-[#fafaf8] text-center">
-                    <Tag size={20} className="text-black/20" />
-                    <p className="mt-3 text-xs text-black/35">
-                      {t.emptyItem}
-                    </p>
+              {branches.map((branch) => (
+                <button
+                  type="button"
+                  key={String(branch.id)}
+                  onClick={() => setActiveBranchId(String(branch.id))}
+                  className={[
+                    "inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-xs font-bold transition",
+                    activeBranchId === String(branch.id)
+                      ? "border-black bg-black text-white"
+                      : "border-black/[0.08] bg-[#fafaf8] text-black/50 hover:border-black/20 hover:text-black",
+                  ].join(" ")}
+                >
+                  <Store size={14} />
+                  {branch.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
 
+      {/* MODIFIER BUILDER */}
+      <section className="overflow-hidden rounded-[30px] border border-black/[0.08] bg-white shadow-[0_14px_38px_rgba(0,0,0,0.04)]">
+        <div className="grid min-h-[620px] lg:grid-cols-[360px_minmax(0,1fr)]">
+          {/* GROUP DIRECTORY */}
+          <aside className="border-b border-black/[0.08] bg-[#f3f4ef] p-4 sm:p-5 lg:border-b-0 lg:border-r">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.12em] text-black/35">{t.groups}</p>
+                <p className="mt-1 text-sm font-semibold text-black/55">{filteredGroups.length} {t.groups.toLowerCase()}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openGroupDrawer()}
+                className="flex h-10 w-10 items-center justify-center rounded-xl bg-black text-white transition hover:bg-[#292929]"
+                aria-label={t.newGroup}
+              >
+                <Plus size={15} />
+              </button>
+            </div>
+
+            <div className="relative mt-4">
+              <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/30" />
+              <input
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                placeholder={t.searchGroup}
+                className="h-12 w-full rounded-2xl border border-black/[0.08] bg-white pl-10 pr-3 text-sm font-semibold outline-none transition focus:border-black/20"
+              />
+            </div>
+
+            <div className="mt-4 space-y-2.5">
+              {filteredGroups.length ? (
+                filteredGroups.map((group) => {
+                  const selected = String(group.id) === selectedGroupId;
+                  const itemCount = items.filter((item) => String(item.category_id) === String(group.id)).length;
+
+                  return (
                     <button
                       type="button"
-                      onClick={() =>
-                        openItemDrawer(String(selectedGroup.id))
-                      }
-                      className="mt-4 inline-flex h-9 items-center gap-2 rounded-xl bg-black px-3 text-[10px] font-extrabold text-white"
+                      key={String(group.id)}
+                      onClick={() => setSelectedGroupId(String(group.id))}
+                      className={[
+                        "w-full rounded-[20px] border p-4 text-left transition",
+                        selected
+                          ? "border-black bg-black text-white shadow-[0_10px_22px_rgba(0,0,0,0.12)]"
+                          : "border-black/[0.06] bg-white text-black hover:border-black/15",
+                      ].join(" ")}
                     >
-                      <Plus size={12} />
+                      <div className="flex items-start gap-3">
+                        <span className={[
+                          "flex h-10 w-10 shrink-0 items-center justify-center rounded-xl",
+                          selected ? "bg-white/10 text-white/70" : "bg-[#f1f2ed] text-black/45",
+                        ].join(" ")}>
+                          <Layers3 size={15} />
+                        </span>
+
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-extrabold">{group.name}</span>
+                          <span className={[
+                            "mt-1.5 block text-xs font-medium",
+                            selected ? "text-white/45" : "text-black/40",
+                          ].join(" ")}>
+                            {itemCount} {t.items.toLowerCase()} · {group.group_type === "variant" ? t.variantType : t.addonType} · {boolValue(group.isRequired) ? t.required : t.optional}
+                          </span>
+                        </span>
+
+                        <ChevronRight size={15} className={selected ? "mt-1 text-white/30" : "mt-1 text-black/25"} />
+                      </div>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="rounded-2xl border border-dashed border-black/[0.08] bg-white/60 px-4 py-10 text-center text-sm text-black/35">
+                  {t.emptyGroup}
+                </div>
+              )}
+            </div>
+          </aside>
+
+          {/* GROUP CANVAS */}
+          <div className="p-5 sm:p-6 xl:p-7">
+            {selectedGroup ? (
+              <>
+                <div className="flex flex-col gap-5 border-b border-black/[0.07] pb-6 xl:flex-row xl:items-start xl:justify-between">
+                  <div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h3 className="text-2xl font-semibold tracking-[-0.035em] sm:text-3xl">{selectedGroup.name}</h3>
+                      <span className={[
+                        "rounded-full px-3 py-1.5 text-xs font-bold",
+                        boolValue(selectedGroup.isRequired)
+                          ? "bg-black text-white"
+                          : "bg-[#f1f2ed] text-black/55",
+                      ].join(" ")}>
+                        {boolValue(selectedGroup.isRequired) ? t.required : t.optional}
+                      </span>
+                    </div>
+
+                    <div className="mt-3 flex flex-wrap items-center gap-2 text-xs font-semibold text-black/45">
+                      <span className="rounded-lg bg-[#f6f6f2] px-2.5 py-1.5">{selectedItems.length} {t.items.toLowerCase()}</span>
+                      <span className="rounded-lg bg-[#f6f6f2] px-2.5 py-1.5">{t.max}: {selectedGroup.maxSelected ?? 1} {t.selection}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openGroupDrawer(selectedGroup)}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-3.5 text-xs font-bold text-black/55 transition hover:border-black/20 hover:text-black"
+                    >
+                      <Edit3 size={14} />
+                      {t.editGroup}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openItemDrawer(String(selectedGroup.id))}
+                      className="inline-flex h-10 items-center gap-2 rounded-xl bg-black px-3.5 text-xs font-bold text-white transition hover:bg-[#292929]"
+                    >
+                      <Plus size={14} />
                       {t.addItemToGroup}
                     </button>
                   </div>
-                )}
-              </div>
-            </>
-          ) : (
-            <div className="flex h-full min-h-[420px] flex-col items-center justify-center text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f3f3ef] text-black/25">
-                <Layers3 size={19} />
-              </div>
+                </div>
 
-              <h3 className="mt-4 text-lg font-semibold">
-                {t.selectGroup}
-              </h3>
+                <div className="mt-6">
+                  <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+                    <div>
+                      <p className="text-xs font-bold uppercase tracking-[0.12em] text-black/35">{t.groupDetail}</p>
+                      <p className="mt-1 text-sm text-black/45">{t.groupDetailDesc}</p>
+                    </div>
+                    <span className="text-xs font-semibold text-black/35">{selectedItems.length} {t.items.toLowerCase()}</span>
+                  </div>
 
-              <p className="mt-2 max-w-sm text-xs leading-5 text-black/35">
-                {t.selectGroupDesc}
-              </p>
-            </div>
-          )}
+                  {selectedItems.length ? (
+                    <div className="mt-4 overflow-hidden rounded-[22px] border border-black/[0.07]">
+                      <div className="hidden grid-cols-[minmax(0,1fr)_180px_160px_52px] gap-4 bg-[#f5f5f1] px-5 py-3 text-xs font-bold uppercase tracking-[0.08em] text-black/35 md:grid">
+                        <span>{t.items}</span>
+                        <span>{t.price}</span>
+                        <span>{t.stock}</span>
+                        <span />
+                      </div>
+
+                      <div className="divide-y divide-black/[0.06]">
+                        {selectedItems.map((item, index) => {
+                          const trackStock = boolValue(item.is_track_stock);
+
+                          return (
+                            <motion.article
+                              key={String(item.id)}
+                              initial={{ opacity: 0, y: 4 }}
+                              animate={{ opacity: 1, y: 0 }}
+                              transition={{ delay: Math.min(index * 0.025, 0.12) }}
+                              className="grid gap-3 p-4 transition hover:bg-[#fafaf7] md:grid-cols-[minmax(0,1fr)_180px_160px_52px] md:items-center md:gap-4 md:px-5"
+                            >
+                              <div className="flex min-w-0 items-center gap-3">
+                                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f1f2ed] text-black/45">
+                                  <CircleDot size={15} />
+                                </span>
+                                <div className="min-w-0">
+                                  <p className="truncate text-sm font-extrabold">{item.name}</p>
+                                  <p className="mt-1 text-xs text-black/35 md:hidden">+ {formatCurrency(item.price, locale)}</p>
+                                </div>
+                              </div>
+
+                              <div className="hidden text-sm font-bold text-black/65 md:block">+ {formatCurrency(item.price, locale)}</div>
+
+                              <div className="flex items-center justify-between md:block">
+                                <span className="text-xs font-bold uppercase tracking-[0.08em] text-black/35 md:hidden">{t.stock}</span>
+                                <span className={[
+                                  "inline-flex rounded-lg px-2.5 py-1.5 text-xs font-bold",
+                                  trackStock ? "bg-[#f1f2ed] text-black/60" : "bg-emerald-50 text-emerald-700",
+                                ].join(" ")}>
+                                  {trackStock ? item.stock ?? 0 : t.unlimited}
+                                </span>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={() => openItemDrawer(String(selectedGroup.id), item)}
+                                className="flex h-10 items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white px-3 text-xs font-bold text-black/45 transition hover:border-black/20 hover:text-black md:w-10 md:px-0"
+                                aria-label={t.editItem}
+                              >
+                                <Edit3 size={14} />
+                                <span className="md:hidden">{t.editItem}</span>
+                              </button>
+                            </motion.article>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-4 flex min-h-[300px] flex-col items-center justify-center rounded-[24px] border border-dashed border-black/[0.08] bg-[#fafaf8] px-6 text-center">
+                      <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f1f2ed] text-black/25">
+                        <Tag size={22} />
+                      </span>
+                      <p className="mt-4 text-sm font-semibold text-black/40">{t.emptyItem}</p>
+                      <button
+                        type="button"
+                        onClick={() => openItemDrawer(String(selectedGroup.id))}
+                        className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-black px-4 text-xs font-bold text-white"
+                      >
+                        <Plus size={14} />
+                        {t.addItemToGroup}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="flex h-full min-h-[520px] flex-col items-center justify-center text-center">
+                <span className="flex h-16 w-16 items-center justify-center rounded-[22px] bg-[#f1f2ed] text-black/25">
+                  <Layers3 size={24} />
+                </span>
+                <h3 className="mt-5 text-xl font-semibold">{t.selectGroup}</h3>
+                <p className="mt-2 max-w-sm text-sm leading-6 text-black/40">{t.selectGroupDesc}</p>
+              </div>
+            )}
+          </div>
         </div>
       </section>
 
@@ -935,7 +916,7 @@ export default function AdminAddonPage() {
             >
               <div className="flex items-center justify-between border-b border-black/[0.08] bg-white px-5 py-5">
                 <div>
-                  <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-black/30">
+                  <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-black/30">
                     {drawerType === "group"
                       ? t.groups
                       : t.items}
@@ -975,8 +956,54 @@ export default function AdminAddonPage() {
                       }
                     />
 
+                    <div>
+                      <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
+                        {t.groupType}
+                      </span>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <button
+                          type="button"
+                          onClick={() => setGroupForm((current) => ({ ...current, groupType: "addon" }))}
+                          className={[
+                            "rounded-2xl border p-3 text-left transition",
+                            groupForm.groupType === "addon"
+                              ? "border-black bg-black text-white"
+                              : "border-black/[0.08] bg-[#fafaf8] text-black hover:border-black/20",
+                          ].join(" ")}
+                        >
+                          <span className="block text-sm font-extrabold">{t.addonType}</span>
+                          <span className={[
+                            "mt-1 block text-xs leading-5",
+                            groupForm.groupType === "addon" ? "text-white/55" : "text-black/40",
+                          ].join(" ")}>
+                            {t.addonTypeHelp}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setGroupForm((current) => ({ ...current, groupType: "variant", maxSelected: "1" }))}
+                          className={[
+                            "rounded-2xl border p-3 text-left transition",
+                            groupForm.groupType === "variant"
+                              ? "border-emerald-700 bg-emerald-700 text-white"
+                              : "border-black/[0.08] bg-[#fafaf8] text-black hover:border-black/20",
+                          ].join(" ")}
+                        >
+                          <span className="block text-sm font-extrabold">{t.variantType}</span>
+                          <span className={[
+                            "mt-1 block text-xs leading-5",
+                            groupForm.groupType === "variant" ? "text-white/65" : "text-black/40",
+                          ].join(" ")}>
+                            {t.variantTypeHelp}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
                     <label className="block">
-                      <span className="mb-2 block text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+                      <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
                         {t.behavior}
                       </span>
 
@@ -1010,19 +1037,25 @@ export default function AdminAddonPage() {
                     <Field
                       label={t.maxSelected}
                       type="number"
-                      value={groupForm.maxSelected}
+                      value={groupForm.groupType === "variant" ? "1" : groupForm.maxSelected}
                       onChange={(value) =>
                         setGroupForm((current) => ({
                           ...current,
-                          maxSelected: value,
+                          maxSelected: current.groupType === "variant" ? "1" : value,
                         }))
                       }
                     />
+
+                    {groupForm.groupType === "variant" ? (
+                      <p className="-mt-2 rounded-xl bg-emerald-50 px-3 py-2 text-xs leading-5 text-emerald-800">
+                        Variant selalu single-select, jadi maksimal pilihan otomatis 1.
+                      </p>
+                    ) : null}
                   </div>
                 ) : (
                   <div className="space-y-4 rounded-[22px] border border-black/[0.08] bg-white p-5">
                     <label className="block">
-                      <span className="mb-2 block text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+                      <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
                         {t.parentGroup}
                       </span>
 
@@ -1077,7 +1110,7 @@ export default function AdminAddonPage() {
                             {t.trackStock}
                           </p>
 
-                          <p className="mt-1 text-[10px] text-black/30">
+                          <p className="mt-1 text-xs text-black/30">
                             {itemForm.isTrackStock === "1"
                               ? `${t.stock}: ${itemForm.stock || 0}`
                               : t.unlimited}
@@ -1179,7 +1212,7 @@ function Metric({
       className={[
         "rounded-[22px] border p-5",
         dark
-          ? "border-black bg-black text-white"
+          ? "border-white/10 bg-white/[0.055] text-white"
           : "border-black/[0.08] bg-white text-black",
       ].join(" ")}
     >
@@ -1196,7 +1229,7 @@ function Metric({
 
       <p
         className={[
-          "mt-6 text-[9px] font-extrabold uppercase tracking-[0.14em]",
+          "mt-6 text-xs font-extrabold uppercase tracking-[0.14em]",
           dark ? "text-white/35" : "text-black/30",
         ].join(" ")}
       >
@@ -1223,7 +1256,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+      <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
         {label}
       </span>
 

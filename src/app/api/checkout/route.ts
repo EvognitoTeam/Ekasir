@@ -6,6 +6,7 @@ import {
   branches,
   coupon,
   couponBranches,
+  couponClaims,
   couponUsages,
   mitra,
   orderItems,
@@ -17,6 +18,12 @@ import {
 } from '@/db/schema';
 
 import { queueTableIoT } from '@/lib/iot/publish';
+import { calculatePromotionDiscount } from '@/lib/promotions/engine';
+import {
+  createXenditQrisPayment,
+  mapXenditPaymentRequestStatus,
+  XenditApiError,
+} from '@/lib/payments/xendit';
 
 import {
   and,
@@ -76,12 +83,6 @@ type CheckoutBody = {
 
 type PaymentMethod = 'cash' | 'qris';
 
-type MidtransItem = {
-  id: string;
-  price: number;
-  quantity: number;
-  name: string;
-};
 
 type NormalizedSubmittedAddonDetail = {
   id?: number;
@@ -249,12 +250,6 @@ function calculatePlatformFee(
   rate: number,
 ): number {
   return Math.floor(grossAmount * (rate / 100));
-}
-
-function getMidtransUrl(production: boolean): string {
-  return production
-    ? 'https://api.midtrans.com/v2/charge'
-    : 'https://api.sandbox.midtrans.com/v2/charge';
 }
 
 function parseRepeatedJson(value: unknown): unknown {
@@ -700,7 +695,7 @@ function assertCouponUsageLimits(
   now: Date,
 ) {
   const maxUsePerUser = foundCoupon.is_claimable
-    ? 1
+    ? 0
     : Number(foundCoupon.max_use_per_user ?? 0);
   const dailyLimit = Number(foundCoupon.daily_user_limit ?? 0);
   const monthlyLimit = Number(foundCoupon.monthly_user_limit ?? 0);
@@ -832,6 +827,17 @@ async function validateAndCalculateCoupon(
 
   const now = new Date();
 
+  if (foundCoupon.is_active === false || Number(foundCoupon.is_active) === 0) {
+    throw new CheckoutError(400, 'Promo sedang tidak aktif.', 'COUPON_INACTIVE');
+  }
+
+  const activeDays = Array.isArray(foundCoupon.active_days)
+    ? foundCoupon.active_days.map(Number)
+    : [];
+  if (activeDays.length > 0 && !activeDays.includes(now.getDay())) {
+    throw new CheckoutError(400, 'Promo tidak berlaku pada hari ini.', 'COUPON_DAY_NOT_ALLOWED');
+  }
+
   if (
     foundCoupon.start_date &&
     new Date(foundCoupon.start_date) > now
@@ -914,20 +920,53 @@ async function validateAndCalculateCoupon(
   }
 
   if (foundCoupon.is_claimable) {
-    if (foundCoupon.claimed_by_user_id === null) {
-      throw new CheckoutError(
-        403,
-        'Voucher ini harus diklaim terlebih dahulu.',
-        'COUPON_NOT_CLAIMED',
-      );
+    if (customerUserId === null) {
+      throw new CheckoutError(401, 'Voucher membutuhkan akun customer.', 'MEMBER_LOGIN_REQUIRED');
     }
 
-    if (foundCoupon.claimed_by_user_id !== customerUserId) {
-      throw new CheckoutError(
-        403,
-        'Kupon tidak valid atau dimiliki Member lain.',
-        'COUPON_OWNER_MISMATCH',
-      );
+    const claimRows = await db
+      .select({ id: couponClaims.id, validFrom: couponClaims.valid_from, validUntil: couponClaims.valid_until })
+      .from(couponClaims)
+      .where(
+        and(
+          eq(couponClaims.coupon_id, foundCoupon.id),
+          eq(couponClaims.mitra_id, mitraId),
+          eq(couponClaims.user_id, customerUserId),
+          eq(couponClaims.status, 'active'),
+        ),
+      )
+      .orderBy(couponClaims.claimed_at);
+
+    const activeClaim = claimRows.find((claim) =>
+      (!claim.validFrom || new Date(claim.validFrom) <= now) &&
+      (!claim.validUntil || new Date(claim.validUntil) >= now),
+    );
+
+    if (!activeClaim) {
+      throw new CheckoutError(403, 'Voucher belum diklaim, sudah kedaluwarsa, atau bukan milik customer ini.', 'COUPON_NOT_CLAIMED');
+    }
+  }
+
+  if (foundCoupon.first_order_only) {
+    if (customerUserId === null) {
+      throw new CheckoutError(401, 'Promo first order membutuhkan akun customer.', 'MEMBER_LOGIN_REQUIRED');
+    }
+
+    const [paidOrder] = await db
+      .select({ id: orders.id })
+      .from(orders)
+      .where(
+        and(
+          eq(orders.mitra_id, mitraId),
+          eq(orders.user_id, customerUserId),
+          eq(orders.payment_status, '2'),
+          isNull(orders.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (paidOrder) {
+      throw new CheckoutError(400, 'Promo ini hanya berlaku untuk order pertama.', 'COUPON_FIRST_ORDER_ONLY');
     }
   }
 
@@ -938,72 +977,40 @@ async function validateAndCalculateCoupon(
     now,
   );
 
-  const applicableProductIds = parseApplicableItems(
-    foundCoupon.applicable_items,
-  );
-
-  const applicableSubtotal =
-    applicableProductIds.length === 0
-      ? items.reduce(
-          (sum, item) => sum + item.price * item.quantity,
-          0,
+  const productIds = [...new Set(items.map((item) => item.productId))];
+  const productRows = productIds.length > 0
+    ? await db
+        .select({ id: products.id, categoryId: products.categories_id })
+        .from(products)
+        .where(
+          and(
+            eq(products.mitra_id, mitraId),
+            inArray(products.id, productIds),
+            isNull(products.deletedAt),
+          ),
         )
-      : items.reduce((sum, item) => {
-          if (!applicableProductIds.includes(item.productId)) {
-            return sum;
-          }
+    : [];
 
-          return sum + item.price * item.quantity;
-        }, 0);
-
-  if (applicableSubtotal <= 0) {
-    return {
-      id: foundCoupon.id,
-      discountValue: 0,
-    };
-  }
-
-  const discountRate = Math.max(
-    0,
-    Number(foundCoupon.discount_rate ?? 0),
-  );
-  const discountPrice = Math.max(
-    0,
-    toInteger(foundCoupon.discount_price ?? 0),
-  );
-
-  let discountValue = 0;
-
-  if (discountRate > 0 && discountPrice > 0) {
-    const calculatedPercentage = Math.floor(
-      applicableSubtotal * (discountRate / 100),
-    );
-
-    discountValue = Math.min(
-      calculatedPercentage,
-      discountPrice,
-    );
-  } else if (discountRate > 0) {
-    discountValue = Math.floor(
-      applicableSubtotal * (discountRate / 100),
-    );
-  } else if (discountPrice > 0) {
-    discountValue = Math.min(
-      discountPrice,
-      applicableSubtotal,
-    );
-  }
-
-  discountValue = Math.max(
-    0,
-    Math.min(discountValue, applicableSubtotal),
+  const categoryMap = new Map(productRows.map((row) => [Number(row.id), Number(row.categoryId)]));
+  const calculation = calculatePromotionDiscount(
+    foundCoupon,
+    items.map((item) => ({
+      productId: item.productId,
+      categoryId: categoryMap.get(item.productId) ?? null,
+      unitPrice: item.price,
+      quantity: item.quantity,
+      variantIds: item.requestedAddonIds,
+    })),
+    now,
   );
 
   return {
     id: foundCoupon.id,
-    discountValue,
+    discountValue: calculation.discountAmount,
   };
+
 }
+
 
 export async function POST(request: Request): Promise<Response> {
   let checkoutStep = 'START';
@@ -1116,14 +1123,13 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const serverKey = process.env.MIDTRANS_SERVER_KEY;
-    const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const xenditSecretKey = normalizeString(process.env.XENDIT_SECRET_KEY);
 
-    if (paymentMethod === 'qris' && !serverKey) {
+    if (paymentMethod === 'qris' && !xenditSecretKey) {
       return jsonError(
         500,
-        'MIDTRANS_SERVER_KEY belum dikonfigurasi.',
-        'MIDTRANS_NOT_CONFIGURED',
+        'XENDIT_SECRET_KEY belum dikonfigurasi.',
+        'XENDIT_NOT_CONFIGURED',
       );
     }
 
@@ -1734,7 +1740,7 @@ export async function POST(request: Request): Promise<Response> {
 
     const generatedCode = generateOrderCode();
     const now = new Date();
-    const midtransOrderId =
+    const paymentReferenceId =
       paymentMethod === 'qris'
         ? `KALOOPOS-${mitraId}-${generatedCode}`
         : null;
@@ -1806,6 +1812,8 @@ export async function POST(request: Request): Promise<Response> {
       ) {
         manualTableInfo = tableNumber.slice(0, 100);
       }
+
+      let voucherClaimId: number | null = null;
 
       checkoutStep = 'LOCK_COUPON';
 
@@ -1884,15 +1892,33 @@ export async function POST(request: Request): Promise<Response> {
           );
         }
 
-        if (
-          lockedCoupon.is_claimable &&
-          lockedCoupon.claimed_by_user_id !== customerUserId
-        ) {
-          throw new CheckoutError(
-            403,
-            'Voucher ini bukan milik Member yang dipilih.',
-            'COUPON_OWNER_MISMATCH',
+        if (lockedCoupon.is_claimable) {
+          if (customerUserId === null) {
+            throw new CheckoutError(401, 'Voucher membutuhkan akun customer.', 'MEMBER_LOGIN_REQUIRED');
+          }
+
+          const lockedClaims = await tx
+            .select({ id: couponClaims.id, validFrom: couponClaims.valid_from, validUntil: couponClaims.valid_until })
+            .from(couponClaims)
+            .where(
+              and(
+                eq(couponClaims.coupon_id, validDiscountId),
+                eq(couponClaims.mitra_id, mitraId),
+                eq(couponClaims.user_id, customerUserId),
+                eq(couponClaims.status, 'active'),
+              ),
+            )
+            .orderBy(couponClaims.claimed_at);
+
+          const activeClaim = lockedClaims.find((claim) =>
+            (!claim.validFrom || new Date(claim.validFrom) <= couponNow) &&
+            (!claim.validUntil || new Date(claim.validUntil) >= couponNow),
           );
+
+          if (!activeClaim) {
+            throw new CheckoutError(403, 'Voucher ini belum diklaim atau sudah tidak valid.', 'COUPON_NOT_CLAIMED');
+          }
+          voucherClaimId = activeClaim.id;
         }
 
         const lockedUserUsages = customerUserId
@@ -2063,12 +2089,19 @@ export async function POST(request: Request): Promise<Response> {
             discount_amount: String(discountValue),
             createdAt: now,
           });
+
+        if (voucherClaimId !== null) {
+          await tx
+            .update(couponClaims)
+            .set({ status: 'redeemed', redeemed_at: now, order_id: newOrderId, updatedAt: now })
+            .where(and(eq(couponClaims.id, voucherClaimId), eq(couponClaims.status, 'active')));
+        }
       }
 
       return {
         id: newOrderId,
         code: generatedCode,
-        midtransOrderId,
+        paymentReferenceId,
         finalTableId,
       };
     });
@@ -2104,110 +2137,33 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const productNameMap = new Map(
-      databaseProducts.map((product) => [
-        String(product.id),
-        product.name,
-      ]),
-    );
+    checkoutStep = 'XENDIT_CREATE_PAYMENT_REQUEST';
 
-    const midtransItems: MidtransItem[] = normalizedItems.map(
-      (item) => ({
-        id: String(item.productId).substring(0, 50),
-        price: item.price,
-        quantity: item.quantity,
-        name: String(
-          productNameMap.get(String(item.productId)) ||
-            item.fallbackName ||
-            `Item ${item.productId}`,
-        ).substring(0, 50),
-      }),
-    );
-
-    if (discountValue > 0) {
-      midtransItems.push({
-        id: 'DISC',
-        price: -discountValue,
-        quantity: 1,
-        name: 'Discount/Promo',
-      });
-    }
-
-    if (!isTaxIncluded) {
-      if (service > 0) {
-        midtransItems.push({
-          id: 'SRV',
-          price: service,
-          quantity: 1,
-          name: 'Service Charge',
-        });
-      }
-
-      if (tax > 0) {
-        midtransItems.push({
-          id: 'TAX',
-          price: tax,
-          quantity: 1,
-          name: 'Tax / PB1',
-        });
-      }
-    }
-
-    const calculatedMidtransTotal = midtransItems.reduce(
-      (sum, item) => sum + item.price * item.quantity,
-      0,
-    );
-
-    if (calculatedMidtransTotal !== finalGrandTotal) {
-      midtransItems.push({
-        id: 'ADJ',
-        price: finalGrandTotal - calculatedMidtransTotal,
-        quantity: 1,
-        name: 'Rounding Adjustment',
-      });
-    }
-
-    const authString = Buffer.from(`${serverKey}:`).toString('base64');
-
-    checkoutStep = 'MIDTRANS_CHARGE';
-
-    const midtransResponse = await fetch(getMidtransUrl(isProduction), {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Basic ${authString}`,
-      },
-      body: JSON.stringify({
-        payment_type: 'qris',
-        transaction_details: {
-          order_id: transactionResult.midtransOrderId,
-          gross_amount: finalGrandTotal,
-        },
-        item_details: midtransItems,
-        customer_details: {
-          first_name: customerName,
-          email: customerEmail || undefined,
-          phone: customerPhone || undefined,
-        },
-      }),
-    });
-
-    let midtransData: Record<string, any>;
+    let xenditPayment: Awaited<
+      ReturnType<typeof createXenditQrisPayment>
+    >;
 
     try {
-      midtransData = (await midtransResponse.json()) as Record<string, any>;
-    } catch {
-      throw new CheckoutError(
-        502,
-        'Midtrans mengembalikan response yang tidak valid.',
-        'MIDTRANS_INVALID_RESPONSE',
-        {
-          orderCode: transactionResult.code,
+      xenditPayment = await createXenditQrisPayment({
+        referenceId:
+          transactionResult.paymentReferenceId ||
+          `KALOOPOS-${mitraId}-${transactionResult.code}`,
+        amount: finalGrandTotal,
+        description: `KALOO POS order ${transactionResult.code}`,
+        metadata: {
+          local_order_id: transactionResult.id,
+          order_code: transactionResult.code,
+          mitra_id: mitraId,
+          branch_id: branchId,
+          customer_name: customerName || null,
         },
-      );
-    }
+      });
+    } catch (error) {
+      const message =
+        error instanceof Error
+          ? error.message
+          : 'Xendit gagal membuat transaksi QRIS.';
 
-    if (!midtransResponse.ok || midtransData.status_code !== '201') {
       await compensateRejectedQrisOrder(
         transactionResult.id,
         mitraId,
@@ -2215,46 +2171,55 @@ export async function POST(request: Request): Promise<Response> {
         transactionResult.finalTableId,
         validDiscountId,
         normalizedItems,
-        normalizeString(midtransData.status_message) ||
-          'Midtrans menolak pembuatan transaksi QRIS.',
+        message,
       );
+
+      if (error instanceof XenditApiError) {
+        return jsonError(
+          error.status >= 400 && error.status < 600 ? error.status : 502,
+          error.message,
+          error.code,
+          {
+            orderId: transactionResult.id,
+            orderCode: transactionResult.code,
+            provider: 'xendit',
+            details: error.details,
+          },
+        );
+      }
 
       return jsonError(
         502,
-        normalizeString(midtransData.status_message) ||
-          'Midtrans gagal membuat transaksi QRIS.',
-        'MIDTRANS_CHARGE_FAILED',
+        message,
+        'XENDIT_QRIS_CREATE_FAILED',
         {
           orderId: transactionResult.id,
           orderCode: transactionResult.code,
-          midtransStatusCode: midtransData.status_code ?? null,
+          provider: 'xendit',
         },
       );
     }
 
-    const qrAction = Array.isArray(midtransData.actions)
-      ? midtransData.actions.find(
-          (action: { name?: string; url?: string }) =>
-            action.name === 'generate-qr-code',
-        )
-      : null;
-
     checkoutStep = 'UPDATE_QRIS_ORDER';
 
-    const expiryTime = midtransData.expiry_time
-      ? new Date(midtransData.expiry_time)
-      : null;
+    const mappedPaymentStatus = mapXenditPaymentRequestStatus(
+      xenditPayment.status,
+    );
 
     await db
       .update(orders)
       .set({
-        transaction_id: midtransData.transaction_id ?? null,
-        payment_type: midtransData.payment_type ?? 'qris',
-        issuer: midtransData.issuer ?? null,
-        qr_url: qrAction?.url ?? null,
-        qr_string: midtransData.qr_string ?? null,
-        expiry_time: expiryTime,
-        payment_status: '1',
+        transaction_id: xenditPayment.paymentRequestId,
+        payment_type: 'qris',
+        issuer: 'XENDIT',
+        qr_url: null,
+        qr_string: xenditPayment.qrString,
+        expiry_time: xenditPayment.expiryTime,
+        payment_status: mappedPaymentStatus.databaseStatus,
+        paymentPaidAt:
+          mappedPaymentStatus.databaseStatus === '2'
+            ? new Date()
+            : null,
         updatedAt: new Date(),
       })
       .where(
@@ -2279,10 +2244,12 @@ export async function POST(request: Request): Promise<Response> {
         orderId: transactionResult.id,
         orderCode: transactionResult.code,
         paymentMethod: 'qris',
-        transactionId: midtransData.transaction_id ?? null,
-        qrUrl: qrAction?.url ?? null,
-        qrString: midtransData.qr_string ?? null,
-        expiryTime,
+        transactionId: xenditPayment.paymentRequestId,
+        qrUrl: null,
+        qrString: xenditPayment.qrString,
+        expiryTime: xenditPayment.expiryTime,
+        paymentStatus: mappedPaymentStatus.databaseStatus,
+        provider: 'xendit',
         totals: {
           subtotal: basePrice,
           discount: discountValue,

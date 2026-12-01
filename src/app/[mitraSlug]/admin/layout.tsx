@@ -6,6 +6,7 @@ import type {
 
 import {
   useEffect,
+  useRef,
   useState,
 } from "react";
 
@@ -40,7 +41,6 @@ import {
   LogOut,
   Menu,
   Package,
-  PanelLeftClose,
   Settings,
   ShieldCheck,
   Sofa,
@@ -53,7 +53,10 @@ import {
 import {
   useLanguageStore,
 } from "@/store/language.store";
-import { KALOO_BRAND } from "@/config/brand";
+
+import {
+  KALOO_BRAND,
+} from "@/config/brand";
 
 type Locale =
   | "id"
@@ -78,6 +81,7 @@ type ParentMenuId =
   | "management";
 
 type AdminUser = {
+  id?: number | string;
   name: string;
   email: string;
   role: string;
@@ -100,62 +104,88 @@ type ParentMenu = {
 const PARENT_MENUS:
   ParentMenu[] = [
     {
-      id: "sales",
-      icon: BarChart3,
+      id:
+        "sales",
+      icon:
+        BarChart3,
       children: [
         {
-          id: "sales",
-          icon: BarChart3,
+          id:
+            "sales",
+          icon:
+            BarChart3,
         },
         {
-          id: "ledger",
-          icon: BookOpen,
+          id:
+            "ledger",
+          icon:
+            BookOpen,
         },
       ],
     },
 
     {
-      id: "operations",
-      icon: Store,
+      id:
+        "operations",
+      icon:
+        Store,
       children: [
         {
-          id: "menu",
-          icon: Coffee,
+          id:
+            "menu",
+          icon:
+            Coffee,
         },
         {
-          id: "addon",
-          icon: Package,
+          id:
+            "addon",
+          icon:
+            Package,
         },
         {
-          id: "table",
-          icon: Sofa,
+          id:
+            "table",
+          icon:
+            Sofa,
         },
         {
-          id: "promos",
-          icon: Tag,
+          id:
+            "promos",
+          icon:
+            Tag,
         },
       ],
     },
 
     {
-      id: "management",
-      icon: Settings,
+      id:
+        "management",
+      icon:
+        Settings,
       children: [
         {
-          id: "branch",
-          icon: Store,
+          id:
+            "branch",
+          icon:
+            Store,
         },
         {
-          id: "staff",
-          icon: Users,
+          id:
+            "staff",
+          icon:
+            Users,
         },
         {
-          id: "loyalty",
-          icon: Gift,
+          id:
+            "loyalty",
+          icon:
+            Gift,
         },
         {
-          id: "settings",
-          icon: Settings,
+          id:
+            "settings",
+          icon:
+            Settings,
         },
       ],
     },
@@ -163,32 +193,32 @@ const PARENT_MENUS:
 
 const copy = {
   id: {
+    workspace:
+      "Admin Workspace",
+
     dashboard:
       "Dashboard",
-
-    dashboardDescription:
-      "Ringkasan operasional",
 
     parent: {
       sales: {
         label:
           "Penjualan",
         description:
-          "Analitik & transaksi",
+          "Analitik dan transaksi",
       },
 
       operations: {
         label:
           "Operasional",
         description:
-          "Menu, meja & promo",
+          "Menu, meja dan promo",
       },
 
       management: {
         label:
           "Manajemen",
         description:
-          "Outlet, tim & sistem",
+          "Outlet, tim dan sistem",
       },
     },
 
@@ -200,42 +230,42 @@ const copy = {
 
       sales: [
         "Riwayat Penjualan",
-        "Analitik & performa",
+        "Analitik dan performa",
       ],
 
       ledger: [
         "Transaksi",
-        "Riwayat & detail order",
+        "Riwayat dan detail order",
       ],
 
       menu: [
         "Katalog Menu",
-        "Produk & kategori",
+        "Produk dan kategori",
       ],
 
       addon: [
         "Addon Menu",
-        "Opsi & tambahan menu",
+        "Opsi dan tambahan menu",
       ],
 
       table: [
         "Daftar Meja",
-        "Meja, QR & reservasi",
+        "Meja, QR dan reservasi",
       ],
 
       promos: [
         "Promo & Event",
-        "Diskon & kampanye",
+        "Diskon dan kampanye",
       ],
 
       branch: [
         "Cabang Outlet",
-        "Lokasi & cabang",
+        "Lokasi dan cabang",
       ],
 
       staff: [
-        "Staf & PIN",
-        "Akses karyawan",
+        "Staf & QR Login",
+        "Akses akun staf",
       ],
 
       loyalty: [
@@ -245,11 +275,11 @@ const copy = {
 
       settings: [
         "Konfigurasi",
-        "Pajak & sistem",
+        "Pajak dan sistem",
       ],
     },
 
-    titles: {
+    page: {
       dashboard:
         "Dashboard",
 
@@ -275,7 +305,7 @@ const copy = {
         "Cabang Outlet",
 
       staff:
-        "Staf & PIN",
+        "Staf & QR Login",
 
       loyalty:
         "Loyalty & Points",
@@ -284,67 +314,70 @@ const copy = {
         "Konfigurasi Sistem",
     },
 
-    admin:
-      "Administrator",
-
-    controlCenter:
-      "Pusat kendali outlet",
+    owner:
+      "Owner",
 
     customerMenu:
-      "Lihat menu customer",
+      "Buka menu customer",
 
     logout:
       "Keluar",
 
-    ownerAccount:
-      "Akun Owner",
-
-    verifiedAccess:
-      "Akses Owner terverifikasi",
-
-    checking:
-      "Memeriksa akses Owner",
-
-    checkingDescription:
-      "Menyiapkan pusat kendali KALOO POS.",
-
-    closeSidebar:
-      "Tutup sidebar",
-
-    openSidebar:
-      "Buka sidebar",
-
     language:
       "Bahasa",
+
+    openMenu:
+      "Buka navigasi",
+
+    closeMenu:
+      "Tutup navigasi",
+
+    account:
+      "Akun",
+
+    secure:
+      "Owner terverifikasi",
+
+    checking:
+      "Memeriksa session Admin",
+
+    checkingDescription:
+      "Menyiapkan workspace KALOO POS.",
+
+    mobileNavigation:
+      "Navigasi Admin",
+
+    currentPage:
+      "Halaman aktif",
   },
 
   en: {
+    workspace:
+      "Admin Workspace",
+
     dashboard:
       "Dashboard",
-
-    dashboardDescription:
-      "Operational overview",
 
     parent: {
       sales: {
         label:
           "Sales",
         description:
-          "Analytics & transactions",
+          "Analytics and transactions",
       },
 
       operations: {
         label:
           "Operations",
         description:
-          "Menu, tables & promos",
+          "Menu, tables and promos",
       },
 
       management: {
         label:
           "Management",
         description:
-          "Outlets, team & system",
+          "Outlets, team and system",
       },
     },
 
@@ -356,42 +389,42 @@ const copy = {
 
       sales: [
         "Sales History",
-        "Analytics & performance",
+        "Analytics and performance",
       ],
 
       ledger: [
         "Transactions",
-        "Order history & details",
+        "Order history and details",
       ],
 
       menu: [
         "Menu Catalog",
-        "Products & categories",
+        "Products and categories",
       ],
 
       addon: [
         "Menu Add-ons",
-        "Options & extras",
+        "Options and extras",
       ],
 
       table: [
         "Tables",
-        "Tables, QR & reservations",
+        "Tables, QR and reservations",
       ],
 
       promos: [
         "Promos & Events",
-        "Discounts & campaigns",
+        "Discounts and campaigns",
       ],
 
       branch: [
         "Outlets",
-        "Locations & branches",
+        "Locations and branches",
       ],
 
       staff: [
-        "Staff & PIN",
-        "Employee access",
+        "Staff & QR Login",
+        "Staff account access",
       ],
 
       loyalty: [
@@ -401,11 +434,11 @@ const copy = {
 
       settings: [
         "Configuration",
-        "Tax & system",
+        "Tax and system",
       ],
     },
 
-    titles: {
+    page: {
       dashboard:
         "Dashboard",
 
@@ -431,7 +464,7 @@ const copy = {
         "Outlets",
 
       staff:
-        "Staff & PIN",
+        "Staff & QR Login",
 
       loyalty:
         "Loyalty & Points",
@@ -440,38 +473,41 @@ const copy = {
         "System Configuration",
     },
 
-    admin:
-      "Administrator",
-
-    controlCenter:
-      "Outlet control center",
+    owner:
+      "Owner",
 
     customerMenu:
-      "View customer menu",
+      "Open customer menu",
 
     logout:
       "Sign out",
 
-    ownerAccount:
-      "Owner Account",
-
-    verifiedAccess:
-      "Verified Owner access",
-
-    checking:
-      "Checking Owner access",
-
-    checkingDescription:
-      "Preparing your KALOO POS control center.",
-
-    closeSidebar:
-      "Close sidebar",
-
-    openSidebar:
-      "Open sidebar",
-
     language:
       "Language",
+
+    openMenu:
+      "Open navigation",
+
+    closeMenu:
+      "Close navigation",
+
+    account:
+      "Account",
+
+    secure:
+      "Verified Owner",
+
+    checking:
+      "Checking Admin session",
+
+    checkingDescription:
+      "Preparing your KALOO POS workspace.",
+
+    mobileNavigation:
+      "Admin Navigation",
+
+    currentPage:
+      "Current page",
   },
 } as const;
 
@@ -513,55 +549,100 @@ function getActiveRoute(
   return allowed.includes(
     candidate as AdminRoute,
   )
-    ? (
-        candidate as
-          AdminRoute
-      )
+    ? candidate as AdminRoute
     : "dashboard";
 }
 
 function getParentForRoute(
-  route:
-    AdminRoute,
+  route: AdminRoute,
 ):
   | ParentMenuId
   | null {
   if (
-    route ===
-      "sales" ||
-    route ===
-      "ledger"
+    route === "sales" ||
+    route === "ledger"
   ) {
     return "sales";
   }
 
   if (
-    route ===
-      "menu" ||
-    route ===
-      "addon" ||
-    route ===
-      "table" ||
-    route ===
-      "promos"
+    route === "menu" ||
+    route === "addon" ||
+    route === "table" ||
+    route === "promos"
   ) {
     return "operations";
   }
 
   if (
-    route ===
-      "branch" ||
-    route ===
-      "staff" ||
-    route ===
-      "loyalty" ||
-    route ===
-      "settings"
+    route === "branch" ||
+    route === "staff" ||
+    route === "loyalty" ||
+    route === "settings"
   ) {
     return "management";
   }
 
   return null;
+}
+
+function getHomeForRole(
+  slug: string,
+  role: string,
+) {
+  const normalizedRole =
+    role.toLowerCase();
+
+  if (
+    normalizedRole ===
+    "owner"
+  ) {
+    return `/${slug}/admin/dashboard`;
+  }
+
+  if (
+    normalizedRole ===
+    "cashier"
+  ) {
+    return `/${slug}/cashier`;
+  }
+
+  if (
+    normalizedRole ===
+    "kitchen"
+  ) {
+    return `/${slug}/kitchen`;
+  }
+
+  return "/login?error=not_authorized";
+}
+
+function initials(
+  name: string,
+) {
+  const value =
+    name.trim();
+
+  if (
+    !value
+  ) {
+    return "O";
+  }
+
+  return value
+    .split(/\s+/)
+    .slice(
+      0,
+      2,
+    )
+    .map(
+      (
+        part,
+      ) =>
+        part[0],
+    )
+    .join("")
+    .toUpperCase();
 }
 
 export default function AdminLayout({
@@ -618,22 +699,20 @@ export default function AdminLayout({
     copy[locale];
 
   const [
-    sidebarOpen,
-    setSidebarOpen,
-  ] =
-    useState(false);
-
-  const [
     isCheckingAuth,
     setIsCheckingAuth,
   ] =
-    useState(true);
+    useState(
+      true,
+    );
 
   const [
     isAuthorized,
     setIsAuthorized,
   ] =
-    useState(false);
+    useState(
+      false,
+    );
 
   const [
     adminUser,
@@ -642,46 +721,108 @@ export default function AdminLayout({
     useState<AdminUser>({
       name:
         "",
-
       email:
         "",
-
       role:
         "Owner",
     });
 
-  /*
-   * Accordion sidebar:
-   * hanya satu parent category yang boleh terbuka.
-   *
-   * - /admin/sales atau /admin/ledger -> Penjualan terbuka.
-   * - /admin/menu, /addon, /table, /promos -> Operasional terbuka.
-   * - /admin/branch, /staff, /loyalty, /settings -> Manajemen terbuka.
-   * - /admin/dashboard -> semua parent tertutup.
-   */
   const [
-    openMenu,
-    setOpenMenu,
+    openDesktopMenu,
+    setOpenDesktopMenu,
   ] =
     useState<
       ParentMenuId |
       null
     >(
-      activeParent,
+      null,
     );
 
-  /*
-   * Saat berpindah route, sidebar mengikuti category route aktif.
-   * Category sebelumnya otomatis tertutup.
-   */
+  const [
+    mobileMenuOpen,
+    setMobileMenuOpen,
+  ] =
+    useState(
+      false,
+    );
+
+  const [
+    accountMenuOpen,
+    setAccountMenuOpen,
+  ] =
+    useState(
+      false,
+    );
+
+  const desktopNavRef =
+    useRef<HTMLDivElement>(
+      null,
+    );
+
+  const accountRef =
+    useRef<HTMLDivElement>(
+      null,
+    );
+
   useEffect(() => {
-    setOpenMenu(
-      activeParent,
+    setOpenDesktopMenu(
+      null,
+    );
+
+    setMobileMenuOpen(
+      false,
+    );
+
+    setAccountMenuOpen(
+      false,
     );
   }, [
-    activeParent,
     pathname,
   ]);
+
+  useEffect(() => {
+    function handlePointerDown(
+      event:
+        MouseEvent,
+    ) {
+      const target =
+        event.target as Node;
+
+      if (
+        desktopNavRef.current &&
+        !desktopNavRef.current.contains(
+          target,
+        )
+      ) {
+        setOpenDesktopMenu(
+          null,
+        );
+      }
+
+      if (
+        accountRef.current &&
+        !accountRef.current.contains(
+          target,
+        )
+      ) {
+        setAccountMenuOpen(
+          false,
+        );
+      }
+    }
+
+    document.addEventListener(
+      "mousedown",
+      handlePointerDown,
+    );
+
+    return () => {
+      document.removeEventListener(
+        "mousedown",
+        handlePointerDown,
+      );
+    };
+  }, []);
 
   useEffect(() => {
     if (
@@ -693,119 +834,164 @@ export default function AdminLayout({
     let cancelled =
       false;
 
-    const verifyAccess =
-      async () => {
-        setIsCheckingAuth(
-          true,
-        );
+    async function verifyAccess() {
+      setIsCheckingAuth(
+        true,
+      );
 
-        try {
-          const response =
-            await fetch(
-              `/api/auth/me?slug=${encodeURIComponent(
-                slug,
-              )}`,
-              {
-                cache:
-                  "no-store",
+      try {
+        const response =
+          await fetch(
+            "/api/auth/session",
+            {
+              cache:
+                "no-store",
+              credentials:
+                "include",
+            },
+          );
 
-                credentials:
-                  "include",
-              },
-            );
+        const data =
+          await response.json();
 
-          const data =
-            await response.json();
+        if (
+          cancelled
+        ) {
+          return;
+        }
 
-          if (
-            cancelled
-          ) {
-            return;
-          }
-
-          if (
-            response.ok &&
-            data.success &&
-            data.user
-          ) {
-            const role =
-              String(
-                data.user
-                  .role ??
-                  "",
-              ).toLowerCase();
-
-            if (
-              role ===
-              "owner"
-            ) {
-              setAdminUser({
-                name:
-                  String(
-                    data.user
-                      .name ??
-                      "",
-                  ),
-
-                email:
-                  String(
-                    data.user
-                      .email ??
-                      "",
-                  ),
-
-                role:
-                  String(
-                    data.user
-                      .role ??
-                      "Owner",
-                  ),
-              });
-
-              setIsAuthorized(
-                true,
-              );
-
-              return;
-            }
-          }
-
+        if (
+          !response.ok ||
+          !data.authenticated ||
+          !data.user
+        ) {
           setIsAuthorized(
             false,
           );
 
           router.replace(
-            `/${slug}/profile`,
-          );
-        } catch (
-          error
-        ) {
-          console.error(
-            "[ADMIN_AUTH_ERROR]",
-            error,
+            `/login?error=session_expired&returnTo=${encodeURIComponent(
+              pathname,
+            )}`,
           );
 
-          if (
-            !cancelled
-          ) {
-            setIsAuthorized(
-              false,
-            );
-
-            router.replace(
-              `/${slug}/profile`,
-            );
-          }
-        } finally {
-          if (
-            !cancelled
-          ) {
-            setIsCheckingAuth(
-              false,
-            );
-          }
+          return;
         }
-      };
+
+        const sessionSlug =
+          String(
+            data.user.slug ??
+              "",
+          );
+
+        const role =
+          String(
+            data.user.role ??
+              "",
+          );
+
+        if (
+          !sessionSlug
+        ) {
+          setIsAuthorized(
+            false,
+          );
+
+          router.replace(
+            "/login?error=invalid_tenant",
+          );
+
+          return;
+        }
+
+        if (
+          sessionSlug !==
+          slug
+        ) {
+          setIsAuthorized(
+            false,
+          );
+
+          router.replace(
+            getHomeForRole(
+              sessionSlug,
+              role,
+            ),
+          );
+
+          return;
+        }
+
+        if (
+          role.toLowerCase() !==
+          "owner"
+        ) {
+          setIsAuthorized(
+            false,
+          );
+
+          router.replace(
+            getHomeForRole(
+              sessionSlug,
+              role,
+            ),
+          );
+
+          return;
+        }
+
+        setAdminUser({
+          id:
+            data.user.id,
+          name:
+            String(
+              data.user.name ??
+                "",
+            ),
+          email:
+            String(
+              data.user.email ??
+                "",
+            ),
+          role:
+            role ||
+            "Owner",
+        });
+
+        setIsAuthorized(
+          true,
+        );
+      } catch (
+        error
+      ) {
+        console.error(
+          "[ADMIN_SESSION_ERROR]",
+          error,
+        );
+
+        if (
+          !cancelled
+        ) {
+          setIsAuthorized(
+            false,
+          );
+
+          router.replace(
+            `/login?error=session_expired&returnTo=${encodeURIComponent(
+              pathname,
+            )}`,
+          );
+        }
+      } finally {
+        if (
+          !cancelled
+        ) {
+          setIsCheckingAuth(
+            false,
+          );
+        }
+      }
+    }
 
     void verifyAccess();
 
@@ -814,6 +1000,7 @@ export default function AdminLayout({
         true;
     };
   }, [
+    pathname,
     router,
     slug,
   ]);
@@ -823,7 +1010,11 @@ export default function AdminLayout({
       route:
         AdminRoute,
     ) => {
-      setSidebarOpen(
+      setOpenDesktopMenu(
+        null,
+      );
+
+      setMobileMenuOpen(
         false,
       );
 
@@ -832,57 +1023,38 @@ export default function AdminLayout({
       );
     };
 
-  const toggleMenu =
-    (
-      menuId:
-        ParentMenuId,
-    ) => {
-      setOpenMenu(
-        (
-          current,
-        ) =>
-          current ===
-          menuId
-            ? null
-            : menuId,
-      );
-    };
-
   const handleLogout =
     async () => {
-      await fetch(
-        "/api/auth/logout",
-        {
-          method:
-            "POST",
+      try {
+        await fetch(
+          "/api/auth/logout",
+          {
+            method:
+              "POST",
+            credentials:
+              "include",
+          },
+        );
+      } finally {
+        router.replace(
+          "/login",
+        );
 
-          credentials:
-            "include",
-        },
-      ).catch(
-        () =>
-          undefined,
-      );
-
-      document.cookie =
-        "ekasir_session=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;";
-
-      router.replace(
-        "/login",
-      );
-
-      router.refresh();
+        router.refresh();
+      }
     };
 
   if (
     isCheckingAuth
   ) {
     return (
-      <div className="flex min-h-[100dvh] items-center justify-center bg-[#f7f7f4] px-6">
+      <div className="flex min-h-[100dvh] items-center justify-center bg-[#f3f3ef] px-6">
         <div className="flex flex-col items-center text-center">
-          <div className="relative mb-5 h-14 w-14 overflow-hidden rounded-2xl border border-black/[0.08] bg-white shadow-sm">
+          <div className="relative mb-5 size-14 overflow-hidden rounded-2xl border border-black/10 bg-white shadow-sm">
             <Image
-              src={KALOO_BRAND.logo}
+              src={
+                KALOO_BRAND.logo
+              }
               alt="KALOO POS"
               fill
               priority
@@ -892,15 +1064,15 @@ export default function AdminLayout({
             />
           </div>
 
-          <Loader2 className="mb-4 h-6 w-6 animate-spin text-black" />
+          <Loader2 className="mb-4 size-6 animate-spin text-black" />
 
-          <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-black/55">
+          <p className="text-sm font-extrabold text-black/70">
             {
               t.checking
             }
           </p>
 
-          <p className="mt-2 text-xs text-black/35">
+          <p className="mt-2 text-sm text-black/38">
             {
               t.checkingDescription
             }
@@ -917,48 +1089,13 @@ export default function AdminLayout({
   }
 
   return (
-    <div className="flex h-[100dvh] overflow-hidden bg-[#f7f7f4] text-[#111111]">
-      <AnimatePresence>
-        {sidebarOpen && (
-          <motion.button
-            type="button"
-            aria-label={
-              t.closeSidebar
-            }
-            initial={{
-              opacity:
-                0,
-            }}
-            animate={{
-              opacity:
-                1,
-            }}
-            exit={{
-              opacity:
-                0,
-            }}
-            onClick={() =>
-              setSidebarOpen(
-                false,
-              )
-            }
-            className="fixed inset-0 z-30 bg-black/45 backdrop-blur-[2px] lg:hidden"
-          />
-        )}
-      </AnimatePresence>
-
-      <aside
-        className={[
-          "fixed inset-y-0 left-0 z-40 flex w-[286px] flex-col border-r border-black/[0.08] bg-white transition-transform duration-300 lg:relative lg:translate-x-0",
-          sidebarOpen
-            ? "translate-x-0"
-            : "-translate-x-full",
-        ].join(
-          " ",
-        )}
-      >
-        {/* BRAND */}
-        <div className="flex h-[76px] shrink-0 items-center justify-between border-b border-black/[0.08] px-5">
+    <div className="min-h-[100dvh] bg-[#f3f3ef] text-[#171717]">
+      {/* =========================================================
+          DESKTOP / GLOBAL TOP BAR
+          ========================================================= */}
+      <header className="sticky top-0 z-50 border-b border-white/10 bg-[#171717] text-white shadow-[0_1px_0_rgba(255,255,255,0.03)]">
+        <div className="mx-auto flex h-[72px] max-w-[1680px] items-center gap-3 px-4 sm:px-6 lg:px-8">
+          {/* BRAND */}
           <button
             type="button"
             onClick={() =>
@@ -966,11 +1103,13 @@ export default function AdminLayout({
                 "dashboard",
               )
             }
-            className="flex min-w-0 items-center gap-3 text-left"
+            className="flex min-w-0 shrink-0 items-center gap-3 text-left"
           >
-            <div className="relative h-10 w-10 shrink-0 overflow-hidden rounded-xl border border-black/10 bg-[#f7f7f4]">
+            <div className="relative size-10 overflow-hidden rounded-xl bg-white">
               <Image
-                src={KALOO_BRAND.logo}
+                src={
+                  KALOO_BRAND.logo
+                }
                 alt="KALOO POS"
                 fill
                 priority
@@ -980,109 +1119,56 @@ export default function AdminLayout({
               />
             </div>
 
-            <div className="min-w-0">
-              <p className="truncate text-[12px] font-extrabold tracking-[0.16em]">
+            <div className="hidden min-w-0 xl:block">
+              <p className="truncate text-[13px] font-black tracking-[0.14em]">
                 KALOO POS
               </p>
 
-              <p className="mt-1 truncate text-[9px] font-bold uppercase tracking-[0.16em] text-black/35">
+              <p className="mt-0.5 truncate text-[11px] font-semibold text-white/38">
                 {
-                  t.controlCenter
+                  t.workspace
                 }
               </p>
             </div>
           </button>
 
-          <button
-            type="button"
-            aria-label={
-              t.closeSidebar
-            }
-            onClick={() =>
-              setSidebarOpen(
-                false,
-              )
-            }
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-black/8 text-black/45 transition hover:bg-black/4 hover:text-black lg:hidden"
-          >
-            <X
-              size={
-                16
-              }
-            />
-          </button>
-        </div>
+          <div className="mx-1 hidden h-7 w-px bg-white/10 lg:block xl:mx-3" />
 
-        {/* NAVIGATION */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4">
-          {/* DASHBOARD: STANDALONE */}
-          <button
-            type="button"
-            onClick={() =>
-              navigateTo(
-                "dashboard",
-              )
+          {/* DESKTOP NAVIGATION */}
+          <div
+            ref={
+              desktopNavRef
             }
-            className={[
-              "group mb-4 flex w-full items-center gap-3 rounded-2xl px-3 py-2.5 text-left transition",
-              activeRoute ===
-              "dashboard"
-                ? "bg-black text-white"
-                : "text-black/55 hover:bg-[#f4f4f0] hover:text-black",
-            ].join(
-              " ",
-            )}
+            className="hidden min-w-0 flex-1 items-center gap-1 lg:flex"
           >
-            <span
+            <button
+              type="button"
+              onClick={() =>
+                navigateTo(
+                  "dashboard",
+                )
+              }
               className={[
-                "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition",
+                "inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-[13px] font-bold transition",
                 activeRoute ===
                 "dashboard"
-                  ? "border-white/10 bg-white/10 text-white"
-                  : "border-black/8 bg-white text-black/45 group-hover:text-black",
+                  ? "bg-white text-black"
+                  : "text-white/58 hover:bg-white/8 hover:text-white",
               ].join(
                 " ",
               )}
             >
               <LayoutDashboard
                 size={
-                  16
-                }
-                strokeWidth={
-                  1.8
+                  15
                 }
               />
-            </span>
 
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-extrabold">
-                {
-                  t.dashboard
-                }
-              </span>
+              {
+                t.dashboard
+              }
+            </button>
 
-              <span
-                className={[
-                  "mt-0.5 block truncate text-[10px]",
-                  activeRoute ===
-                  "dashboard"
-                    ? "text-white/50"
-                    : "text-black/35",
-                ].join(
-                  " ",
-                )}
-              >
-                {
-                  t.dashboardDescription
-                }
-              </span>
-            </span>
-          </button>
-
-          <div className="mb-4 h-px bg-black/6" />
-
-          {/* MULTILEVEL */}
-          <div className="space-y-2">
             {PARENT_MENUS.map(
               (
                 parent,
@@ -1090,18 +1176,13 @@ export default function AdminLayout({
                 const ParentIcon =
                   parent.icon;
 
-                const isOpen =
-                  openMenu ===
+                const parentActive =
+                  activeParent ===
                   parent.id;
 
-                const containsActiveRoute =
-                  parent.children.some(
-                    (
-                      child,
-                    ) =>
-                      child.id ===
-                      activeRoute,
-                  );
+                const isOpen =
+                  openDesktopMenu ===
+                  parent.id;
 
                 const parentCopy =
                   t.parent[
@@ -1113,225 +1194,197 @@ export default function AdminLayout({
                     key={
                       parent.id
                     }
-                    className={[
-                      "overflow-hidden rounded-2xl border transition",
-                      containsActiveRoute
-                        ? "border-black/9 bg-[#f8f8f5]"
-                        : "border-transparent",
-                    ].join(
-                      " ",
-                    )}
+                    className="relative"
                   >
-                    {/* PARENT BUTTON */}
                     <button
                       type="button"
                       onClick={() =>
-                        toggleMenu(
-                          parent.id,
+                        setOpenDesktopMenu(
+                          (
+                            current,
+                          ) =>
+                            current ===
+                            parent.id
+                              ? null
+                              : parent.id,
                         )
                       }
                       className={[
-                        "group flex w-full items-center gap-3 px-3 py-2.5 text-left transition",
-                        containsActiveRoute
-                          ? "text-black"
-                          : "text-black/55 hover:bg-[#f4f4f0] hover:text-black",
+                        "inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-[13px] font-bold transition",
+                        parentActive ||
+                        isOpen
+                          ? "bg-white text-black"
+                          : "text-white/58 hover:bg-white/8 hover:text-white",
                       ].join(
                         " ",
                       )}
                     >
-                      <span
+                      <ParentIcon
+                        size={
+                          15
+                        }
+                      />
+
+                      {
+                        parentCopy.label
+                      }
+
+                      <ChevronDown
+                        size={
+                          13
+                        }
                         className={[
-                          "flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition",
-                          containsActiveRoute
-                            ? "border-black bg-black text-white"
-                            : "border-black/8 bg-white text-black/45 group-hover:text-black",
+                          "transition-transform",
+                          isOpen
+                            ? "rotate-180"
+                            : "",
                         ].join(
                           " ",
                         )}
-                      >
-                        <ParentIcon
-                          size={
-                            16
-                          }
-                          strokeWidth={
-                            1.8
-                          }
-                        />
-                      </span>
-
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-extrabold">
-                          {
-                            parentCopy.label
-                          }
-                        </span>
-
-                        <span className="mt-0.5 block truncate text-[10px] text-black/35">
-                          {
-                            parentCopy.description
-                          }
-                        </span>
-                      </span>
-
-                      <motion.span
-                        initial={
-                          false
-                        }
-                        animate={{
-                          rotate:
-                            isOpen
-                              ? 180
-                              : 0,
-                        }}
-                        transition={{
-                          duration:
-                            0.18,
-                        }}
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-black/30"
-                      >
-                        <ChevronDown
-                          size={
-                            14
-                          }
-                        />
-                      </motion.span>
+                      />
                     </button>
 
-                    {/* CHILDREN */}
-                    <AnimatePresence
-                      initial={
-                        false
-                      }
-                    >
+                    <AnimatePresence>
                       {isOpen && (
                         <motion.div
                           initial={{
-                            height:
-                              0,
                             opacity:
                               0,
+                            y:
+                              8,
+                            scale:
+                              0.98,
                           }}
                           animate={{
-                            height:
-                              "auto",
                             opacity:
+                              1,
+                            y:
+                              0,
+                            scale:
                               1,
                           }}
                           exit={{
-                            height:
-                              0,
                             opacity:
                               0,
+                            y:
+                              8,
+                            scale:
+                              0.98,
                           }}
                           transition={{
-                            height: {
-                              duration:
-                                0.22,
-                            },
-                            opacity: {
-                              duration:
-                                0.15,
-                            },
+                            duration:
+                              0.15,
                           }}
-                          className="overflow-hidden"
+                          className="absolute left-0 top-[52px] w-[330px] overflow-hidden rounded-[22px] border border-black/10 bg-white p-2 text-black shadow-[0_24px_70px_rgba(0,0,0,0.18)]"
                         >
-                          <div className="mx-3 mb-2 ml-6.75 border-l border-black/8 pl-4">
-                            <div className="space-y-1 py-1">
-                              {parent.children.map(
-                                (
-                                  child,
-                                ) => {
-                                  const ChildIcon =
-                                    child.icon;
+                          <div className="border-b border-black/8 px-3 pb-3 pt-2">
+                            <p className="text-sm font-black">
+                              {
+                                parentCopy.label
+                              }
+                            </p>
 
-                                  const active =
-                                    child.id ===
-                                    activeRoute;
+                            <p className="mt-1 text-[12px] leading-5 text-black/42">
+                              {
+                                parentCopy.description
+                              }
+                            </p>
+                          </div>
 
-                                  const [
-                                    label,
-                                    description,
-                                  ] =
-                                    t.nav[
+                          <div className="grid gap-1 pt-2">
+                            {parent.children.map(
+                              (
+                                child,
+                              ) => {
+                                const ChildIcon =
+                                  child.icon;
+
+                                const [
+                                  label,
+                                  description,
+                                ] =
+                                  t.nav[
+                                    child.id
+                                  ];
+
+                                const active =
+                                  child.id ===
+                                  activeRoute;
+
+                                return (
+                                  <button
+                                    key={
                                       child.id
-                                    ];
-
-                                  return (
-                                    <button
-                                      type="button"
-                                      key={
-                                        child.id
-                                      }
-                                      onClick={() =>
-                                        navigateTo(
-                                          child.id,
-                                        )
-                                      }
+                                    }
+                                    type="button"
+                                    onClick={() =>
+                                      navigateTo(
+                                        child.id,
+                                      )
+                                    }
+                                    className={[
+                                      "group grid grid-cols-[42px_1fr_auto] items-center gap-3 rounded-2xl px-2.5 py-2.5 text-left transition",
+                                      active
+                                        ? "bg-[#171717] text-white"
+                                        : "hover:bg-[#f3f3ef]",
+                                    ].join(
+                                      " ",
+                                    )}
+                                  >
+                                    <span
                                       className={[
-                                        "group relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition",
+                                        "flex size-10 items-center justify-center rounded-xl",
                                         active
-                                          ? "bg-white text-black shadow-[0_1px_0_rgba(0,0,0,0.04)] ring-1 ring-black/[0.07]"
-                                          : "text-black/48 hover:bg-white hover:text-black",
+                                          ? "bg-white/10"
+                                          : "bg-[#ecece8] text-black/55",
                                       ].join(
                                         " ",
                                       )}
                                     >
-                                      {active && (
-                                        <motion.span
-                                          layoutId="admin-sidebar-active-dot"
-                                          className="absolute -left-[21px] h-2 w-2 rounded-full bg-black ring-4 ring-[#f8f8f5]"
-                                        />
-                                      )}
+                                      <ChildIcon
+                                        size={
+                                          16
+                                        }
+                                      />
+                                    </span>
+
+                                    <span className="min-w-0">
+                                      <span className="block truncate text-[13px] font-extrabold">
+                                        {
+                                          label
+                                        }
+                                      </span>
 
                                       <span
                                         className={[
-                                          "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition",
+                                          "mt-0.5 block truncate text-[11px]",
                                           active
-                                            ? "bg-black text-white"
-                                            : "bg-black/[0.035] text-black/38 group-hover:text-black/70",
+                                            ? "text-white/45"
+                                            : "text-black/38",
                                         ].join(
                                           " ",
                                         )}
                                       >
-                                        <ChildIcon
-                                          size={
-                                            14
-                                          }
-                                          strokeWidth={
-                                            1.8
-                                          }
-                                        />
+                                        {
+                                          description
+                                        }
                                       </span>
+                                    </span>
 
-                                      <span className="min-w-0 flex-1">
-                                        <span className="block truncate text-[11px] font-extrabold">
-                                          {
-                                            label
-                                          }
-                                        </span>
-
-                                        <span className="mt-0.5 block truncate text-[9px] text-black/32">
-                                          {
-                                            description
-                                          }
-                                        </span>
-                                      </span>
-
-                                      {active ? (
-                                        <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-black" />
-                                      ) : (
-                                        <ChevronRight
-                                          size={
-                                            12
-                                          }
-                                          className="shrink-0 text-black/15 transition group-hover:translate-x-0.5 group-hover:text-black/40"
-                                        />
-                                      )}
-                                    </button>
-                                  );
-                                },
-                              )}
-                            </div>
+                                    <ChevronRight
+                                      size={
+                                        14
+                                      }
+                                      className={
+                                        active
+                                          ? "text-white/40"
+                                          : "text-black/20 transition group-hover:translate-x-0.5 group-hover:text-black/50"
+                                      }
+                                    />
+                                  </button>
+                                );
+                              },
+                            )}
                           </div>
                         </motion.div>
                       )}
@@ -1341,179 +1394,9 @@ export default function AdminLayout({
               },
             )}
           </div>
-        </nav>
 
-        {/* ACCOUNT */}
-        <div className="shrink-0 border-t border-black/[0.08] p-3">
-          <div className="mb-2 rounded-2xl bg-[#f4f4f0] p-3">
-            <div className="flex items-center gap-3">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-black text-[11px] font-extrabold text-white">
-                {(
-                  adminUser.name ||
-                  "O"
-                )
-                  .slice(
-                    0,
-                    1,
-                  )
-                  .toUpperCase()}
-              </div>
-
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-xs font-extrabold">
-                  {
-                    adminUser.name ||
-                    t.ownerAccount
-                  }
-                </p>
-
-                <p className="mt-0.5 truncate text-[10px] text-black/35">
-                  {
-                    adminUser.email ||
-                    t.verifiedAccess
-                  }
-                </p>
-              </div>
-
-              <ShieldCheck
-                size={
-                  15
-                }
-                className="shrink-0 text-black/35"
-              />
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() =>
-              router.push(
-                `/${slug}/profile`,
-              )
-            }
-            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-black/50 transition hover:bg-black/[0.04] hover:text-black"
-          >
-            <PanelLeftClose
-              size={
-                16
-              }
-            />
-
-            <span className="flex-1 text-left">
-              {
-                t.customerMenu
-              }
-            </span>
-
-            <ExternalLink
-              size={
-                13
-              }
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={
-              handleLogout
-            }
-            className="mt-1 flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-bold text-red-500 transition hover:bg-red-50"
-          >
-            <LogOut
-              size={
-                16
-              }
-            />
-
-            {
-              t.logout
-            }
-          </button>
-        </div>
-      </aside>
-
-      {/* CONTENT AREA */}
-      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        <header className="flex h-[76px] shrink-0 items-center justify-between border-b border-black/[0.08] bg-white/95 px-4 backdrop-blur-xl sm:px-6 lg:px-8">
-          <div className="flex min-w-0 items-center gap-3">
-            <button
-              type="button"
-              aria-label={
-                t.openSidebar
-              }
-              onClick={() =>
-                setSidebarOpen(
-                  true,
-                )
-              }
-              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/10 text-black/60 lg:hidden"
-            >
-              <Menu
-                size={
-                  17
-                }
-              />
-            </button>
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-[0.16em] text-black/30">
-                <ShieldCheck
-                  size={
-                    12
-                  }
-                />
-
-                <span>
-                  {
-                    t.admin
-                  }
-                </span>
-
-                <ChevronRight
-                  size={
-                    11
-                  }
-                />
-
-                {activeParent && (
-                  <>
-                    <span className="hidden sm:inline">
-                      {
-                        t.parent[
-                          activeParent
-                        ].label
-                      }
-                    </span>
-
-                    <ChevronRight
-                      size={
-                        11
-                      }
-                      className="hidden sm:block"
-                    />
-                  </>
-                )}
-
-                <span className="truncate">
-                  {
-                    t.titles[
-                      activeRoute
-                    ]
-                  }
-                </span>
-              </div>
-
-              <h1 className="mt-0.5 truncate text-lg font-extrabold tracking-[-0.025em]">
-                {
-                  t.titles[
-                    activeRoute
-                  ]
-                }
-              </h1>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
+          {/* RIGHT ACTIONS */}
+          <div className="ml-auto flex shrink-0 items-center gap-2">
             <button
               type="button"
               aria-label={
@@ -1527,7 +1410,7 @@ export default function AdminLayout({
                     : "id",
                 )
               }
-              className="inline-flex h-10 items-center gap-2 rounded-full border border-black/10 bg-white px-3 text-xs font-extrabold transition hover:border-black/25"
+              className="hidden min-h-10 items-center gap-2 rounded-full border border-white/12 px-3 text-[12px] font-extrabold text-white/68 transition hover:bg-white/8 hover:text-white sm:inline-flex"
             >
               <Languages
                 size={
@@ -1547,7 +1430,7 @@ export default function AdminLayout({
                   `/${slug}/profile`,
                 )
               }
-              className="hidden h-10 items-center gap-2 rounded-full bg-black px-4 text-xs font-extrabold text-white transition hover:bg-[#252525] sm:inline-flex"
+              className="hidden min-h-10 items-center gap-2 rounded-full bg-white px-4 text-[12px] font-extrabold text-black transition hover:bg-[#ecece8] xl:inline-flex"
             >
               {
                 t.customerMenu
@@ -1559,17 +1442,691 @@ export default function AdminLayout({
                 }
               />
             </button>
-          </div>
-        </header>
 
-        <main className="flex-1 overflow-y-auto">
-          <div className="mx-auto max-w-[1480px] px-4 py-5 sm:px-6 sm:py-7 lg:px-8 lg:py-8">
-            {
-              children
-            }
+            {/* ACCOUNT */}
+            <div
+              ref={
+                accountRef
+              }
+              className="relative hidden sm:block"
+            >
+              <button
+                type="button"
+                onClick={() =>
+                  setAccountMenuOpen(
+                    (
+                      current,
+                    ) =>
+                      !current,
+                  )
+                }
+                className={[
+                  "flex min-h-10 items-center gap-2 rounded-full border px-2 pr-3 transition",
+                  accountMenuOpen
+                    ? "border-white/30 bg-white/10"
+                    : "border-white/12 hover:bg-white/8",
+                ].join(
+                  " ",
+                )}
+              >
+                <span className="flex size-8 items-center justify-center rounded-full bg-white text-[11px] font-black text-black">
+                  {
+                    initials(
+                      adminUser.name,
+                    )
+                  }
+                </span>
+
+                <span className="hidden max-w-[140px] truncate text-[12px] font-bold text-white/78 2xl:block">
+                  {
+                    adminUser.name ||
+                    t.owner
+                  }
+                </span>
+
+                <ChevronDown
+                  size={
+                    13
+                  }
+                  className={[
+                    "text-white/40 transition-transform",
+                    accountMenuOpen
+                      ? "rotate-180"
+                      : "",
+                  ].join(
+                    " ",
+                  )}
+                />
+              </button>
+
+              <AnimatePresence>
+                {accountMenuOpen && (
+                  <motion.div
+                    initial={{
+                      opacity:
+                        0,
+                      y:
+                        8,
+                      scale:
+                        0.98,
+                    }}
+                    animate={{
+                      opacity:
+                        1,
+                      y:
+                        0,
+                      scale:
+                        1,
+                    }}
+                    exit={{
+                      opacity:
+                        0,
+                      y:
+                        8,
+                      scale:
+                        0.98,
+                    }}
+                    transition={{
+                      duration:
+                        0.15,
+                    }}
+                    className="absolute right-0 top-[52px] w-[290px] overflow-hidden rounded-[22px] border border-black/10 bg-white p-2 text-black shadow-[0_24px_70px_rgba(0,0,0,0.18)]"
+                  >
+                    <div className="rounded-2xl bg-[#f3f3ef] p-4">
+                      <div className="flex items-center gap-3">
+                        <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#171717] text-[12px] font-black text-white">
+                          {
+                            initials(
+                              adminUser.name,
+                            )
+                          }
+                        </span>
+
+                        <div className="min-w-0">
+                          <p className="truncate text-[13px] font-black">
+                            {
+                              adminUser.name ||
+                              t.owner
+                            }
+                          </p>
+
+                          <p className="mt-0.5 truncate text-[11px] text-black/40">
+                            {
+                              adminUser.email
+                            }
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-3 flex items-center gap-2 text-[11px] font-bold text-black/42">
+                        <ShieldCheck
+                          size={
+                            14
+                          }
+                        />
+
+                        {
+                          t.secure
+                        }
+                      </div>
+                    </div>
+
+                    <div className="mt-2 grid gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          router.push(
+                            `/${slug}/profile`,
+                          )
+                        }
+                        className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-left text-[12px] font-bold text-black/58 transition hover:bg-[#f3f3ef] hover:text-black"
+                      >
+                        <ExternalLink
+                          size={
+                            15
+                          }
+                        />
+
+                        <span className="flex-1">
+                          {
+                            t.customerMenu
+                          }
+                        </span>
+
+                        <ChevronRight
+                          size={
+                            13
+                          }
+                          className="text-black/22"
+                        />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={
+                          handleLogout
+                        }
+                        className="flex min-h-11 items-center gap-3 rounded-xl px-3 text-left text-[12px] font-bold text-red-600 transition hover:bg-red-50"
+                      >
+                        <LogOut
+                          size={
+                            15
+                          }
+                        />
+
+                        {
+                          t.logout
+                        }
+                      </button>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+
+            <button
+              type="button"
+              aria-label={
+                t.openMenu
+              }
+              onClick={() =>
+                setMobileMenuOpen(
+                  true,
+                )
+              }
+              className="flex size-10 items-center justify-center rounded-full border border-white/12 text-white lg:hidden"
+            >
+              <Menu
+                size={
+                  18
+                }
+              />
+            </button>
           </div>
-        </main>
+        </div>
+      </header>
+
+      {/* =========================================================
+          PAGE CONTEXT BAR
+          ========================================================= */}
+      <div className="border-b border-black/[0.07] bg-white/92 backdrop-blur-xl">
+        <div className="mx-auto flex min-h-[68px] max-w-[1680px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 text-[12px] font-semibold text-black/36">
+              <span>
+                {
+                  t.workspace
+                }
+              </span>
+
+              <ChevronRight
+                size={
+                  13
+                }
+                className="text-black/20"
+              />
+
+              {activeParent && (
+                <>
+                  <span className="hidden sm:inline">
+                    {
+                      t.parent[
+                        activeParent
+                      ].label
+                    }
+                  </span>
+
+                  <ChevronRight
+                    size={
+                      13
+                    }
+                    className="hidden text-black/20 sm:block"
+                  />
+                </>
+              )}
+
+              <span className="truncate text-black/58">
+                {
+                  t.page[
+                    activeRoute
+                  ]
+                }
+              </span>
+            </div>
+
+            <h1 className="mt-1 truncate text-[18px] font-black tracking-[-0.025em] sm:text-[20px]">
+              {
+                t.page[
+                  activeRoute
+                ]
+              }
+            </h1>
+          </div>
+
+          <div className="hidden items-center gap-2 lg:flex">
+            <span className="rounded-full border border-black/8 bg-[#f3f3ef] px-3 py-2 text-[11px] font-bold text-black/42">
+              /
+              {
+                slug
+              }
+            </span>
+
+            <span className="inline-flex items-center gap-2 rounded-full border border-black/8 bg-white px-3 py-2 text-[11px] font-bold text-black/48">
+              <ShieldCheck
+                size={
+                  13
+                }
+              />
+
+              {
+                adminUser.role ||
+                t.owner
+              }
+            </span>
+          </div>
+        </div>
       </div>
+
+      {/* =========================================================
+          CONTENT CANVAS
+          ========================================================= */}
+      <main className="mx-auto w-full max-w-[1680px] px-3 py-4 sm:px-5 sm:py-6 lg:px-8 lg:py-8">
+        <div className="min-h-[calc(100dvh-188px)] rounded-[26px] border border-black/[0.07] bg-[#fbfbf9] p-4 shadow-[0_1px_0_rgba(0,0,0,0.02)] sm:p-6 lg:rounded-[30px] lg:p-8">
+          {
+            children
+          }
+        </div>
+      </main>
+
+      {/* =========================================================
+          MOBILE NAVIGATION DRAWER
+          ========================================================= */}
+      <AnimatePresence>
+        {mobileMenuOpen && (
+          <>
+            <motion.button
+              type="button"
+              aria-label={
+                t.closeMenu
+              }
+              initial={{
+                opacity:
+                  0,
+              }}
+              animate={{
+                opacity:
+                  1,
+              }}
+              exit={{
+                opacity:
+                  0,
+              }}
+              onClick={() =>
+                setMobileMenuOpen(
+                  false,
+                )
+              }
+              className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-[2px] lg:hidden"
+            />
+
+            <motion.aside
+              initial={{
+                x:
+                  "100%",
+              }}
+              animate={{
+                x:
+                  0,
+              }}
+              exit={{
+                x:
+                  "100%",
+              }}
+              transition={{
+                type:
+                  "spring",
+                stiffness:
+                  360,
+                damping:
+                  34,
+              }}
+              className="fixed inset-y-0 right-0 z-[80] flex w-[min(92vw,390px)] flex-col bg-[#f7f7f4] shadow-[-24px_0_70px_rgba(0,0,0,0.2)] lg:hidden"
+            >
+              <div className="flex h-[72px] shrink-0 items-center justify-between border-b border-black/8 bg-white px-5">
+                <div>
+                  <p className="text-[13px] font-black">
+                    {
+                      t.mobileNavigation
+                    }
+                  </p>
+
+                  <p className="mt-1 text-[11px] text-black/38">
+                    {
+                      t.currentPage
+                    }{" "}
+                    ·{" "}
+                    {
+                      t.page[
+                        activeRoute
+                      ]
+                    }
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  aria-label={
+                    t.closeMenu
+                  }
+                  onClick={() =>
+                    setMobileMenuOpen(
+                      false,
+                    )
+                  }
+                  className="flex size-10 items-center justify-center rounded-full border border-black/10 bg-white"
+                >
+                  <X
+                    size={
+                      17
+                    }
+                  />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-4">
+                <button
+                  type="button"
+                  onClick={() =>
+                    navigateTo(
+                      "dashboard",
+                    )
+                  }
+                  className={[
+                    "grid min-h-14 w-full grid-cols-[42px_1fr_auto] items-center gap-3 rounded-2xl px-3 text-left",
+                    activeRoute ===
+                    "dashboard"
+                      ? "bg-[#171717] text-white"
+                      : "bg-white text-black",
+                  ].join(
+                    " ",
+                  )}
+                >
+                  <span
+                    className={[
+                      "flex size-10 items-center justify-center rounded-xl",
+                      activeRoute ===
+                      "dashboard"
+                        ? "bg-white/10"
+                        : "bg-[#efefeb]",
+                    ].join(
+                      " ",
+                    )}
+                  >
+                    <LayoutDashboard
+                      size={
+                        16
+                      }
+                    />
+                  </span>
+
+                  <span className="text-[13px] font-black">
+                    {
+                      t.dashboard
+                    }
+                  </span>
+
+                  <ChevronRight
+                    size={
+                      14
+                    }
+                    className={
+                      activeRoute ===
+                      "dashboard"
+                        ? "text-white/38"
+                        : "text-black/22"
+                    }
+                  />
+                </button>
+
+                <div className="mt-4 space-y-4">
+                  {PARENT_MENUS.map(
+                    (
+                      parent,
+                    ) => {
+                      const ParentIcon =
+                        parent.icon;
+
+                      const parentCopy =
+                        t.parent[
+                          parent.id
+                        ];
+
+                      return (
+                        <section
+                          key={
+                            parent.id
+                          }
+                          className="rounded-[22px] border border-black/8 bg-white p-2"
+                        >
+                          <div className="flex items-center gap-3 px-2 py-2">
+                            <span className="flex size-9 items-center justify-center rounded-xl bg-[#efefeb] text-black/55">
+                              <ParentIcon
+                                size={
+                                  15
+                                }
+                              />
+                            </span>
+
+                            <div>
+                              <p className="text-[13px] font-black">
+                                {
+                                  parentCopy.label
+                                }
+                              </p>
+
+                              <p className="mt-0.5 text-[11px] text-black/38">
+                                {
+                                  parentCopy.description
+                                }
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="mt-1 grid gap-1">
+                            {parent.children.map(
+                              (
+                                child,
+                              ) => {
+                                const ChildIcon =
+                                  child.icon;
+
+                                const [
+                                  label,
+                                  description,
+                                ] =
+                                  t.nav[
+                                    child.id
+                                  ];
+
+                                const active =
+                                  child.id ===
+                                  activeRoute;
+
+                                return (
+                                  <button
+                                    key={
+                                      child.id
+                                    }
+                                    type="button"
+                                    onClick={() =>
+                                      navigateTo(
+                                        child.id,
+                                      )
+                                    }
+                                    className={[
+                                      "grid min-h-14 grid-cols-[38px_1fr_auto] items-center gap-3 rounded-2xl px-2.5 text-left transition",
+                                      active
+                                        ? "bg-[#171717] text-white"
+                                        : "hover:bg-[#f3f3ef]",
+                                    ].join(
+                                      " ",
+                                    )}
+                                  >
+                                    <span
+                                      className={[
+                                        "flex size-9 items-center justify-center rounded-xl",
+                                        active
+                                          ? "bg-white/10"
+                                          : "bg-[#efefeb] text-black/50",
+                                      ].join(
+                                        " ",
+                                      )}
+                                    >
+                                      <ChildIcon
+                                        size={
+                                          15
+                                        }
+                                      />
+                                    </span>
+
+                                    <span className="min-w-0">
+                                      <span className="block truncate text-[12px] font-extrabold">
+                                        {
+                                          label
+                                        }
+                                      </span>
+
+                                      <span
+                                        className={[
+                                          "mt-0.5 block truncate text-[10px]",
+                                          active
+                                            ? "text-white/42"
+                                            : "text-black/35",
+                                        ].join(
+                                          " ",
+                                        )}
+                                      >
+                                        {
+                                          description
+                                        }
+                                      </span>
+                                    </span>
+
+                                    <ChevronRight
+                                      size={
+                                        13
+                                      }
+                                      className={
+                                        active
+                                          ? "text-white/32"
+                                          : "text-black/20"
+                                      }
+                                    />
+                                  </button>
+                                );
+                              },
+                            )}
+                          </div>
+                        </section>
+                      );
+                    },
+                  )}
+                </div>
+              </div>
+
+              <div className="shrink-0 border-t border-black/8 bg-white p-4">
+                <div className="flex items-center gap-3 rounded-2xl bg-[#f3f3ef] p-3">
+                  <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-[#171717] text-[11px] font-black text-white">
+                    {
+                      initials(
+                        adminUser.name,
+                      )
+                    }
+                  </span>
+
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[12px] font-black">
+                      {
+                        adminUser.name ||
+                        t.owner
+                      }
+                    </p>
+
+                    <p className="mt-0.5 truncate text-[10px] text-black/38">
+                      {
+                        adminUser.email
+                      }
+                    </p>
+                  </div>
+                </div>
+
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setLocale(
+                        locale ===
+                          "id"
+                          ? "en"
+                          : "id",
+                      )
+                    }
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-black/10 text-[12px] font-bold"
+                  >
+                    <Languages
+                      size={
+                        15
+                      }
+                    />
+
+                    {
+                      locale.toUpperCase()
+                    }
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={
+                      handleLogout
+                    }
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-red-50 text-[12px] font-bold text-red-600"
+                  >
+                    <LogOut
+                      size={
+                        15
+                      }
+                    />
+
+                    {
+                      t.logout
+                    }
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    router.push(
+                      `/${slug}/profile`,
+                    )
+                  }
+                  className="mt-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#171717] text-[12px] font-bold text-white"
+                >
+                  {
+                    t.customerMenu
+                  }
+
+                  <ExternalLink
+                    size={
+                      14
+                    }
+                  />
+                </button>
+              </div>
+            </motion.aside>
+          </>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

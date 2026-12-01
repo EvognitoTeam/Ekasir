@@ -5,9 +5,9 @@ import { formatPrice } from '@/utils/formatters';
 import {
   Printer,
   Banknote,
-  Sparkles,
   Clock,
   User,
+  Users,
   ShoppingBag,
   Check,
   AlertCircle,
@@ -108,6 +108,11 @@ const readOrderField = (
   }
 
   return null;
+};
+
+const isKitchenItemReady = (item: any): boolean => {
+  const raw = item?.kitchenReady ?? item?.kitchen_ready ?? false;
+  return raw === true || raw === 1 || raw === '1';
 };
 
 const STATUS_CONFIG = {
@@ -230,6 +235,9 @@ export default function OrderCard({
       'walk-in' &&
     normalizedTableName !==
       'walk in';
+
+  const totalPersonRaw = readOrderField(order, ['totalPerson', 'total_person', 'guestCount', 'guest_count']);
+  const totalPerson = Number(totalPersonRaw || 0);
 
   const cfg =
     order.status === 'ready' &&
@@ -357,6 +365,14 @@ export default function OrderCard({
     ]) ?? 0,
   );
 
+  const kitchenItems = Array.isArray(order.items) ? order.items : [];
+  const kitchenReadyCount = kitchenItems.filter(isKitchenItemReady).length;
+  const kitchenTotalCount = kitchenItems.length;
+  const kitchenProgressPercent = kitchenTotalCount > 0
+    ? Math.round((kitchenReadyCount / kitchenTotalCount) * 100)
+    : 0;
+  const showKitchenProgress = ['confirmed', 'preparing', 'ready'].includes(order.status);
+
   const currentAdminNote = String(
     readOrderField(order, ['adminNotes', 'admin_notes']) ?? '',
   );
@@ -406,7 +422,7 @@ export default function OrderCard({
       animate={{ opacity: order.status === 'cancelled' ? 0.58 : 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.985 }}
       transition={{ duration: 0.16 }}
-      className={`relative overflow-hidden rounded-[18px] border bg-[#fffefa] shadow-[0_2px_10px_rgba(0,0,0,.04)] ${
+      className={`cashier-order-card relative overflow-hidden rounded-[20px] border bg-[#fffefa] shadow-[0_2px_10px_rgba(0,0,0,.04)] ${
         isUrgent
           ? 'border-red-300 ring-2 ring-red-100'
           : 'border-black/[0.09]'
@@ -427,7 +443,7 @@ export default function OrderCard({
             onClick={(event) => event.stopPropagation()}
             className="w-full max-w-md overflow-hidden rounded-t-[28px] bg-white shadow-2xl sm:rounded-[28px]"
           >
-            <header className="flex items-center justify-between gap-4 bg-[#11110f] p-5 text-white">
+            <header className="flex items-center justify-between gap-4 bg-[#17231c] p-5 text-white">
               <div>
                 <p className="font-mono text-[8px] font-black uppercase tracking-[.14em] text-white/35">
                   Order #{displayId}
@@ -495,7 +511,7 @@ export default function OrderCard({
       )}
 
       {/* TICKET HEADER */}
-      <header className="bg-[#11110f] px-4 py-4 text-white">
+      <header className="bg-[#17231c] px-4 py-4 text-white">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[7px] font-black uppercase tracking-[.16em] text-white/30">
@@ -545,6 +561,13 @@ export default function OrderCard({
             </span>
           )}
 
+          {!isTakeaway && totalPerson > 0 && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-[7px] font-black uppercase tracking-[.08em] text-white/70">
+              <Users className="h-3 w-3" />
+              {totalPerson} orang
+            </span>
+          )}
+
           {(order.customerName || order.name) && (
             <span className="inline-flex min-w-0 items-center gap-1.5 text-[8px] font-bold text-white/45">
               <User className="h-3 w-3 shrink-0" />
@@ -560,6 +583,38 @@ export default function OrderCard({
         <div className="absolute -left-2 top-0 h-4 w-4 rounded-full bg-[#efefeb]" />
         <div className="absolute -right-2 top-0 h-4 w-4 rounded-full bg-[#efefeb]" />
       </div>
+
+      {showKitchenProgress && kitchenTotalCount > 0 && (
+        <div className="mx-4 mb-3 rounded-[14px] border border-[#17231c]/[0.08] bg-[#f6f8f5] p-3">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+              <span className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] ${kitchenReadyCount === kitchenTotalCount ? 'bg-emerald-600 text-white' : 'bg-[#17231c] text-white'}`}>
+                {kitchenReadyCount === kitchenTotalCount ? <PackageCheck className="h-4 w-4" /> : <ChefHat className="h-4 w-4" />}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[9px] font-black text-[#17231c]">Progress Kitchen</p>
+                <p className="mt-0.5 text-[8px] font-semibold text-[#17231c]/45">
+                  {kitchenReadyCount === kitchenTotalCount
+                    ? 'Semua menu sudah selesai di dapur'
+                    : kitchenReadyCount > 0
+                      ? `${kitchenReadyCount} menu sudah dicentang dapur`
+                      : 'Belum ada menu yang selesai'}
+                </p>
+              </div>
+            </div>
+            <div className="shrink-0 text-right">
+              <p className="font-mono text-[13px] font-black text-[#17231c]">{kitchenReadyCount}/{kitchenTotalCount}</p>
+              <p className="text-[7px] font-black uppercase tracking-[.08em] text-[#17231c]/30">item</p>
+            </div>
+          </div>
+          <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-[#17231c]/[0.08]">
+            <div
+              className={`h-full rounded-full transition-all duration-300 ${kitchenReadyCount === kitchenTotalCount ? 'bg-emerald-500' : 'bg-[#66806d]'}`}
+              style={{ width: `${kitchenProgressPercent}%` }}
+            />
+          </div>
+        </div>
+      )}
 
       {/* ITEMS */}
       <div className="px-4 pb-3">
@@ -632,22 +687,37 @@ export default function OrderCard({
           }
 
           const quantity = Number(cartItem.quantity || 1);
+          const kitchenReady = isKitchenItemReady(cartItem);
 
           return (
             <div
               key={`${searchId}-${index}`}
-              className={`${index > 0 ? 'border-t border-dashed border-black/10' : ''} py-3`}
+              className={`${index > 0 ? 'border-t border-dashed border-black/10' : ''} py-2.5`}
             >
-              <div className="flex items-start gap-3">
-                <span className="min-w-7 font-mono text-[10px] font-black text-black">
+              <div
+                className={`flex items-start gap-3 rounded-[12px] px-2.5 py-2.5 transition ${
+                  showKitchenProgress && kitchenReady
+                    ? 'bg-emerald-50 ring-1 ring-emerald-100'
+                    : 'bg-transparent'
+                }`}
+              >
+                <span className={`min-w-7 font-mono text-[10px] font-black ${kitchenReady ? 'text-emerald-700' : 'text-black'}`}>
                   {quantity}×
                 </span>
 
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-black leading-4">{productName}</p>
+                  <div className="flex items-start justify-between gap-2">
+                    <p className={`text-[11px] font-black leading-4 ${kitchenReady ? 'text-emerald-900' : ''}`}>{productName}</p>
+                    {showKitchenProgress && (
+                      <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[7px] font-black uppercase tracking-[.06em] ${kitchenReady ? 'bg-emerald-600 text-white' : 'bg-[#eceeea] text-[#17231c]/40'}`}>
+                        {kitchenReady ? <CheckCircle2 className="h-3 w-3" /> : <Clock className="h-3 w-3" />}
+                        {kitchenReady ? 'Selesai dapur' : 'Belum selesai'}
+                      </span>
+                    )}
+                  </div>
 
                   {addons.length > 0 && (
-                    <p className="mt-1 text-[8px] leading-4 text-black/40">
+                    <p className={`mt-1 text-[8px] leading-4 ${kitchenReady ? 'text-emerald-800/55' : 'text-black/40'}`}>
                       + {addons.join(' · ')}
                     </p>
                   )}
@@ -824,7 +894,7 @@ export default function OrderCard({
                     onClick={() =>
                       onUpdateStatus(String(order.id), 'confirmed', '2')
                     }
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#11110f] px-4 text-[8px] font-black uppercase tracking-[.08em] text-white"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#17231c] px-4 text-[8px] font-black uppercase tracking-[.08em] text-white"
                   >
                     <Banknote className="h-4 w-4" />
                     Terima Tunai
@@ -834,7 +904,7 @@ export default function OrderCard({
                     type="button"
                     onClick={() => onUpdateStatus(String(order.id), 'confirmed')}
                     disabled={paymentMethod === 'qris' && paymentStatusUi !== 'LUNAS'}
-                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#11110f] px-4 text-[8px] font-black uppercase tracking-[.08em] text-white disabled:cursor-not-allowed disabled:bg-[#e5e5df] disabled:text-black/30"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#17231c] px-4 text-[8px] font-black uppercase tracking-[.08em] text-white disabled:cursor-not-allowed disabled:bg-[#e5e5df] disabled:text-black/30"
                   >
                     {paymentMethod === 'qris' && paymentStatusUi === 'EXPIRED' ? (
                       <>
@@ -863,14 +933,12 @@ export default function OrderCard({
               )}
 
               {order.status === 'preparing' && (
-                <button
-                  type="button"
-                  onClick={() => onUpdateStatus(String(order.id), 'ready')}
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-[8px] font-black uppercase tracking-[.08em] text-white"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  Tandai Ready
-                </button>
+                <div className={`flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-[8px] font-black uppercase tracking-[.08em] ${kitchenReadyCount > 0 ? 'bg-emerald-50 text-emerald-700' : 'bg-violet-50 text-violet-700'}`}>
+                  {kitchenReadyCount > 0 ? <CheckCircle2 className="h-4 w-4" /> : <ChefHat className="h-4 w-4" />}
+                  {kitchenReadyCount > 0
+                    ? `Dapur ${kitchenReadyCount}/${kitchenTotalCount} selesai`
+                    : 'Menunggu Checklist Kitchen'}
+                </div>
               )}
 
               {order.status === 'ready' && (

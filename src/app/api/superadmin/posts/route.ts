@@ -14,7 +14,7 @@ const SECRET_KEY = new TextEncoder().encode(
 // Helper verifikasi superadmin (sesuaikan dengan struktur token superadmin Anda)
 async function verifySuperadmin() {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value; // Atau cookie superadmin jika berbeda
+  const token = cookieStore.get('kaloopos')?.value; // Atau cookie superadmin jika berbeda
   if (!token) return false;
   try {
     const { payload } = await jwtVerify(token, SECRET_KEY);

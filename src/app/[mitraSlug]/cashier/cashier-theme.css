@@ -1,0 +1,196 @@
+.kaloo-cashier-ui,
+.cashier-login {
+  --cashier-ink: #17231c;
+  --cashier-sidebar: #18251e;
+  --cashier-sage: #405047;
+  --cashier-sage-2: #66806d;
+  --cashier-soft: #edf2ed;
+  --cashier-canvas: #eef0ed;
+  --cashier-paper: #fbfcfa;
+  --cashier-line: rgba(23, 35, 28, 0.08);
+  --cashier-muted: rgba(23, 35, 28, 0.45);
+  color: var(--cashier-ink);
+}
+
+.kaloo-cashier-ui *,
+.cashier-login * {
+  box-sizing: border-box;
+}
+
+.kaloo-cashier-ui * {
+  scrollbar-color: rgba(64, 80, 71, 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+.kaloo-cashier-ui *::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.kaloo-cashier-ui *::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: rgba(64, 80, 71, 0.22);
+  background-clip: padding-box;
+}
+
+.kaloo-cashier-ui button,
+.cashier-login button {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+.kaloo-cashier-ui input,
+.kaloo-cashier-ui select,
+.kaloo-cashier-ui textarea,
+.cashier-login input,
+.cashier-login select,
+.cashier-login textarea {
+  font-size: 13px !important;
+}
+
+.kaloo-cashier-ui input::placeholder,
+.kaloo-cashier-ui textarea::placeholder,
+.cashier-login input::placeholder,
+.cashier-login textarea::placeholder {
+  color: rgba(23, 35, 28, 0.30) !important;
+}
+
+/* Lift legacy micro labels to a POS-readable baseline. */
+.kaloo-cashier-ui .text-\[7px\] { font-size: 9.5px !important; }
+.kaloo-cashier-ui .text-\[8px\] { font-size: 10px !important; }
+.kaloo-cashier-ui .text-\[9px\] { font-size: 10.5px !important; }
+.kaloo-cashier-ui .text-\[10px\] { font-size: 11px !important; }
+.kaloo-cashier-ui .text-\[11px\] { font-size: 12px !important; }
+
+.cashier-workstation {
+  background: var(--cashier-canvas);
+}
+
+.cashier-page {
+  background: var(--cashier-canvas);
+}
+
+.cashier-page > header {
+  border-color: var(--cashier-line) !important;
+  background: var(--cashier-paper) !important;
+}
+
+.cashier-page .cashier-section-kicker {
+  color: rgba(64, 80, 71, 0.55) !important;
+}
+
+.cashier-page .cashier-page-title {
+  color: var(--cashier-ink);
+  letter-spacing: -0.045em;
+}
+
+.cashier-page .cashier-page-subtitle {
+  color: var(--cashier-muted);
+}
+
+.cashier-pos-v2 {
+  background: var(--cashier-canvas) !important;
+}
+
+.cashier-pos-v2 .cashier-catalog-header {
+  background: var(--cashier-paper) !important;
+}
+
+.cashier-pos-v2 .cashier-product-card {
+  box-shadow: 0 1px 2px rgba(23, 35, 28, 0.02);
+}
+
+.cashier-pos-v2 .cashier-product-card:hover {
+  box-shadow: 0 12px 28px rgba(23, 35, 28, 0.075);
+}
+
+.cashier-pos-v2 .cashier-receipt-panel {
+  box-shadow: -12px 0 36px rgba(23, 35, 28, 0.035);
+}
+
+/* Queue cards become flatter and denser like a POS order desk. */
+.cashier-order-card {
+  border-color: rgba(23, 35, 28, 0.08) !important;
+  border-radius: 16px !important;
+  box-shadow: 0 3px 12px rgba(23, 35, 28, 0.035) !important;
+}
+
+.cashier-order-card:hover {
+  border-color: rgba(64, 80, 71, 0.20) !important;
+  box-shadow: 0 8px 22px rgba(23, 35, 28, 0.065) !important;
+}
+
+/* Operational modules: table, reservation and stock share one workstation language. */
+.cashier-table-page article,
+.cashier-reservation-page article {
+  border-color: rgba(23, 35, 28, 0.08) !important;
+  border-radius: 15px !important;
+  box-shadow: 0 2px 10px rgba(23, 35, 28, 0.035) !important;
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.cashier-table-page article:hover,
+.cashier-reservation-page article:hover {
+  transform: translateY(-1px);
+  border-color: rgba(64, 80, 71, 0.18) !important;
+  box-shadow: 0 8px 20px rgba(23, 35, 28, 0.06) !important;
+}
+
+.cashier-table-page input,
+.cashier-reservation-page input,
+.cashier-reservation-page textarea,
+.cashier-reservation-page select,
+.cashier-stock-page input {
+  min-height: 42px;
+  border-color: rgba(23, 35, 28, 0.08) !important;
+  background-color: #fff !important;
+}
+
+.cashier-table-page > div:last-child > div,
+.cashier-reservation-page > div:last-child > div,
+.cashier-stock-page > div:last-child > div {
+  max-width: 1680px;
+  margin-inline: auto;
+}
+
+.cashier-printer-modal > div:last-child,
+.cashier-cash-modal > div:last-child {
+  border: 1px solid rgba(23, 35, 28, 0.08);
+  border-radius: 18px !important;
+}
+
+.cashier-printer-modal .bg-\[\#11110f\],
+.cashier-cash-modal .bg-\[\#11110f\],
+.kaloo-cashier-ui .bg-\[\#11110f\] {
+  background-color: var(--cashier-ink) !important;
+}
+
+.cashier-login {
+  background:
+    linear-gradient(90deg, #18251e 0 38%, transparent 38%),
+    #eef0ed !important;
+}
+
+.cashier-login > section {
+  border-color: rgba(23, 35, 28, 0.08) !important;
+  box-shadow: 0 30px 90px rgba(23, 35, 28, 0.14) !important;
+}
+
+@media (max-width: 1023px) {
+  .cashier-login {
+    background: #eef0ed !important;
+  }
+
+  .cashier-page > header {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+  }
+}
+
+@media (max-width: 1279px) {
+  .cashier-pos-v2 {
+    padding-bottom: 0;
+  }
+}

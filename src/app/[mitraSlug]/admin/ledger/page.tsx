@@ -5,2648 +5,1047 @@ import {
   useMemo,
   useState,
 } from "react";
-
+import { useParams } from "next/navigation";
+import { AnimatePresence, motion } from "framer-motion";
 import {
-  useParams,
-} from "next/navigation";
-
-import {
-  AnimatePresence,
-  motion,
-} from "framer-motion";
-
-import {
+  Building2,
   CalendarDays,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleDollarSign,
   Clock3,
   CreditCard,
   Download,
-  Filter,
+  FileSpreadsheet,
+  FileText,
   Hash,
   Loader2,
   Package,
   ReceiptText,
   RefreshCw,
   Search,
-  SlidersHorizontal,
   Store,
   Table2,
-  Tag,
+  UserRound,
+  WalletCards,
   X,
   XCircle,
 } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { useLanguageStore } from "@/store/language.store";
 
-import type {
-  LucideIcon,
-} from 'lucide-react';
+type Locale = "id" | "en";
+type PeriodPreset = "all" | "today" | "7days" | "30days" | "month" | "custom";
+type ExportType = "xlsx" | "csv" | "pdf";
 
-import {
-  useLanguageStore,
-} from "@/store/language.store";
+type BranchOption = {
+  id: number;
+  name: string;
+  slug: string;
+};
 
-import {
-  useMenuStore,
-} from "@/store/menu.store";
+type LedgerItem = {
+  id: number;
+  productId: number;
+  name: string;
+  quantity: number;
+  price: number;
+  addons: Array<{
+    id?: number | string | null;
+    name: string;
+    price: number;
+    note?: string;
+  }>;
+};
 
-import {
-  useOrderStore,
-} from "@/store/order.store";
+type LedgerTransaction = {
+  id: number;
+  orderCode: string;
+  branchId: number | null;
+  branchName: string | null;
+  customerName: string | null;
+  customerEmail: string | null;
+  customerPhone: string | null;
+  tableNumber: number | null;
+  tableName: string | null;
+  manualTableInfo: string | null;
+  status: string;
+  confirmedAt: string | null;
+  preparingAt: string | null;
+  readyAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  adminNotes: string | null;
+  paymentStatus: string;
+  paymentStatusLabel: "paid" | "waiting" | "expired" | "other";
+  paymentMethod: string | null;
+  paymentPaidAt: string | null;
+  transactionId: string | null;
+  issuer: string | null;
+  totalPrice: number;
+  total: number;
+  discount: number;
+  tax: number;
+  service: number;
+  platformFee: number;
+  pointsDiscount: number;
+  pointsEarned: number;
+  pointsRedeemed: number;
+  cashReceived: number;
+  cashChange: number;
+  isCashouted: boolean;
+  cashoutId: number | null;
+  timeCashout: string | null;
+  createdAt: string | null;
+  orderType: "dine-in" | "takeaway";
+  items: LedgerItem[];
+};
 
-type Locale =
-  | "id"
-  | "en";
+type LedgerData = {
+  scope: "all" | "main" | number;
+  range: { start: string; end: string } | null;
+  branches: BranchOption[];
+  summary: {
+    records: number;
+    paidRevenue: number;
+    paidTransactions: number;
+    waitingTransactions: number;
+    cancelledTransactions: number;
+  };
+  statusSummary: Array<{ status: string; count: number }>;
+  transactions: LedgerTransaction[];
+  pagination: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+  export: {
+    requestedAll: boolean;
+    maxRows: number;
+    truncated: boolean;
+  };
+};
 
-type DateFilter =
-  | "all"
-  | "today"
-  | "7days"
-  | "30days";
-
-type PaymentFilter =
-  | "all"
-  | "paid"
-  | "waiting"
-  | "expired";
-
-type AnyRecord =
-  Record<
-    string,
-    unknown
-  >;
-
-const STATUS_VALUES = [
-  "completed",
+const ORDER_STATUSES = [
   "pending",
   "confirmed",
   "preparing",
   "ready",
+  "completed",
   "cancelled",
 ] as const;
 
 const copy = {
   id: {
-    eyebrow:
-      "Transaction ledger",
-
-    title:
-      "Transaksi",
-
+    eyebrow: "Transaction control",
+    title: "Ledger Transaksi",
     subtitle:
-      "Arsip transaksi lengkap untuk menelusuri pesanan, pembayaran, outlet, dan detail item dalam satu tampilan.",
-
-    refresh:
-      "Perbarui",
-
-    refreshing:
-      "Memperbarui",
-
-    export:
-      "Export TSV",
-
-    search:
-      "Cari kode order, meja, pelanggan...",
-
-    filters:
-      "Filter",
-
-    clearFilters:
-      "Reset filter",
-
-    allTime:
-      "Semua waktu",
-
-    today:
-      "Hari ini",
-
-    last7Days:
-      "7 hari terakhir",
-
-    last30Days:
-      "30 hari terakhir",
-
-    allStatuses:
-      "Semua status",
-
-    allPayments:
-      "Semua pembayaran",
-
-    allBranches:
-      "Semua outlet",
-
-    paid:
-      "Lunas",
-
-    waiting:
-      "Menunggu",
-
-    expired:
-      "Expired",
-
-    otherPayment:
-      "Lainnya",
-
-    completed:
-      "Selesai",
-
-    cancelled:
-      "Dibatalkan",
-
-    pending:
-      "Pending",
-
-    confirmed:
-      "Dikonfirmasi",
-
-    preparing:
-      "Diproses",
-
-    ready:
-      "Siap",
-
-    records:
-      "record",
-
-    paidRevenue:
-      "Omzet lunas",
-
-    paidTransactions:
-      "Transaksi lunas",
-
-    cancelledTransactions:
-      "Dibatalkan",
-
-    filteredRecords:
-      "Hasil filter",
-
-    archive:
-      "Arsip transaksi",
-
+      "Telusuri seluruh siklus transaksi dari order dibuat, pembayaran, proses dapur, hingga selesai atau dibatalkan.",
+    refresh: "Perbarui",
+    export: "Unduh laporan",
+    exportExcel: "Excel",
+    exportCsv: "CSV",
+    exportPdf: "PDF",
+    search: "Cari kode order, pelanggan, email, telepon, meja, atau outlet...",
+    filters: "Filter ledger",
+    branch: "Cabang",
+    allBranches: "Semua cabang",
+    mainBranch: "Cabang utama",
+    period: "Periode",
+    allTime: "Semua waktu",
+    today: "Hari ini",
+    last7: "7 hari",
+    last30: "30 hari",
+    thisMonth: "Bulan ini",
+    custom: "Periode tertentu",
+    start: "Tanggal mulai",
+    end: "Tanggal akhir",
+    orderStatus: "Status order",
+    allStatuses: "Semua status",
+    paymentStatus: "Status pembayaran",
+    allPayments: "Semua pembayaran",
+    paid: "Lunas",
+    waiting: "Menunggu",
+    expired: "Expired",
+    other: "Lainnya",
+    paymentMethod: "Metode pembayaran",
+    allMethods: "Semua metode",
+    cash: "Tunai",
+    qris: "QRIS",
+    reset: "Reset filter",
+    records: "Total record",
+    paidRevenue: "Omzet lunas",
+    paidTransactions: "Transaksi lunas",
+    waitingTransactions: "Menunggu bayar",
+    cancelledTransactions: "Dibatalkan",
+    archive: "Arsip transaksi",
     archiveDesc:
-      "Klik satu transaksi untuk membuka detail item dan total pembayaran.",
-
-    order:
-      "Pesanan",
-
-    outlet:
-      "Outlet",
-
-    table:
-      "Meja",
-
-    status:
-      "Status",
-
-    payment:
-      "Pembayaran",
-
-    date:
-      "Tanggal",
-
-    total:
-      "Total",
-
-    detail:
-      "Detail pesanan",
-
-    quantity:
-      "Qty",
-
-    subtotal:
-      "Subtotal",
-
-    totalOrder:
-      "Total pesanan",
-
-    noTransactions:
-      "Tidak ada transaksi yang cocok dengan filter.",
-
-    loading:
-      "Memuat ledger transaksi",
-
-    mainOutlet:
-      "Outlet utama",
-
-    unknownTable:
-      "Tanpa meja",
-
-    item:
-      "Item",
-
-    generalCustomer:
-      "Pelanggan umum",
-
-    filterPeriod:
-      "Waktu",
-
-    filterStatus:
-      "Status",
-
-    filterPayment:
-      "Pembayaran",
-
-    filterBranch:
-      "Outlet",
-
-    activeFilters:
-      "Filter aktif",
-
-    noActiveFilters:
-      "Tidak ada filter tambahan",
-
-    paymentCash:
-      "Tunai",
-
-    paymentQris:
-      "QRIS",
-
-    openDetail:
-      "Buka detail",
-
-    closeDetail:
-      "Tutup detail",
+      "Klik transaksi untuk membuka item, pembayaran, customer, timeline status, dan informasi cashout.",
+    result: "hasil",
+    order: "Order",
+    customer: "Customer",
+    outletTable: "Outlet & meja",
+    status: "Status",
+    payment: "Pembayaran",
+    date: "Waktu",
+    total: "Total",
+    noTransactions: "Tidak ada transaksi yang sesuai dengan filter ini.",
+    loading: "Memuat ledger transaksi...",
+    error: "Gagal memuat ledger transaksi.",
+    generalCustomer: "Pelanggan umum",
+    noTable: "Tanpa meja",
+    takeaway: "Takeaway",
+    dineIn: "Dine-in",
+    details: "Detail transaksi",
+    items: "Item pesanan",
+    qty: "Qty",
+    addons: "Addon",
+    customerInfo: "Informasi customer",
+    paymentInfo: "Pembayaran",
+    orderInfo: "Order & outlet",
+    timeline: "Timeline status",
+    financial: "Rincian nilai",
+    orderValue: "Nilai order",
+    discount: "Diskon",
+    pointsDiscount: "Potongan poin",
+    tax: "Pajak",
+    service: "Service",
+    finalTotal: "Total akhir",
+    cashReceived: "Uang diterima",
+    cashChange: "Kembalian",
+    transactionId: "Transaction ID",
+    issuer: "Issuer",
+    cashout: "Cashout",
+    cashouted: "Sudah cashout",
+    notCashouted: "Belum cashout",
+    created: "Order dibuat",
+    confirmed: "Dikonfirmasi",
+    preparing: "Diproses",
+    ready: "Siap",
+    completed: "Selesai",
+    cancelled: "Dibatalkan",
+    pending: "Pending",
+    cancelReason: "Alasan pembatalan",
+    adminNotes: "Catatan admin",
+    page: "Halaman",
+    of: "dari",
+    previous: "Sebelumnya",
+    next: "Berikutnya",
+    exportedRows: "baris diekspor",
+    truncated:
+      "Data melebihi 50.000 baris. File export dibatasi pada 50.000 transaksi pertama sesuai filter.",
+    activePeriod: "Periode aktif",
+    activeBranch: "Cabang aktif",
   },
-
   en: {
-    eyebrow:
-      "Transaction ledger",
-
-    title:
-      "Transactions",
-
+    eyebrow: "Transaction control",
+    title: "Transaction Ledger",
     subtitle:
-      "A complete transaction archive for tracing orders, payments, outlets, and item details in one view.",
-
-    refresh:
-      "Refresh",
-
-    refreshing:
-      "Refreshing",
-
-    export:
-      "Export TSV",
-
-    search:
-      "Search order code, table, customer...",
-
-    filters:
-      "Filters",
-
-    clearFilters:
-      "Reset filters",
-
-    allTime:
-      "All time",
-
-    today:
-      "Today",
-
-    last7Days:
-      "Last 7 days",
-
-    last30Days:
-      "Last 30 days",
-
-    allStatuses:
-      "All statuses",
-
-    allPayments:
-      "All payments",
-
-    allBranches:
-      "All outlets",
-
-    paid:
-      "Paid",
-
-    waiting:
-      "Waiting",
-
-    expired:
-      "Expired",
-
-    otherPayment:
-      "Other",
-
-    completed:
-      "Completed",
-
-    cancelled:
-      "Cancelled",
-
-    pending:
-      "Pending",
-
-    confirmed:
-      "Confirmed",
-
-    preparing:
-      "Preparing",
-
-    ready:
-      "Ready",
-
-    records:
-      "records",
-
-    paidRevenue:
-      "Paid revenue",
-
-    paidTransactions:
-      "Paid transactions",
-
-    cancelledTransactions:
-      "Cancelled",
-
-    filteredRecords:
-      "Filtered records",
-
-    archive:
-      "Transaction archive",
-
+      "Trace the full transaction lifecycle from order creation and payment through kitchen processing, completion, or cancellation.",
+    refresh: "Refresh",
+    export: "Download report",
+    exportExcel: "Excel",
+    exportCsv: "CSV",
+    exportPdf: "PDF",
+    search: "Search order code, customer, email, phone, table, or outlet...",
+    filters: "Ledger filters",
+    branch: "Branch",
+    allBranches: "All branches",
+    mainBranch: "Main branch",
+    period: "Period",
+    allTime: "All time",
+    today: "Today",
+    last7: "7 days",
+    last30: "30 days",
+    thisMonth: "This month",
+    custom: "Custom period",
+    start: "Start date",
+    end: "End date",
+    orderStatus: "Order status",
+    allStatuses: "All statuses",
+    paymentStatus: "Payment status",
+    allPayments: "All payments",
+    paid: "Paid",
+    waiting: "Waiting",
+    expired: "Expired",
+    other: "Other",
+    paymentMethod: "Payment method",
+    allMethods: "All methods",
+    cash: "Cash",
+    qris: "QRIS",
+    reset: "Reset filters",
+    records: "Total records",
+    paidRevenue: "Paid revenue",
+    paidTransactions: "Paid transactions",
+    waitingTransactions: "Awaiting payment",
+    cancelledTransactions: "Cancelled",
+    archive: "Transaction archive",
     archiveDesc:
-      "Open a transaction to inspect its items and payment total.",
-
-    order:
-      "Order",
-
-    outlet:
-      "Outlet",
-
-    table:
-      "Table",
-
-    status:
-      "Status",
-
-    payment:
-      "Payment",
-
-    date:
-      "Date",
-
-    total:
-      "Total",
-
-    detail:
-      "Order details",
-
-    quantity:
-      "Qty",
-
-    subtotal:
-      "Subtotal",
-
-    totalOrder:
-      "Order total",
-
-    noTransactions:
-      "No transactions match the current filters.",
-
-    loading:
-      "Loading transaction ledger",
-
-    mainOutlet:
-      "Main outlet",
-
-    unknownTable:
-      "No table",
-
-    item:
-      "Item",
-
-    generalCustomer:
-      "Walk-in customer",
-
-    filterPeriod:
-      "Period",
-
-    filterStatus:
-      "Status",
-
-    filterPayment:
-      "Payment",
-
-    filterBranch:
-      "Outlet",
-
-    activeFilters:
-      "Active filters",
-
-    noActiveFilters:
-      "No additional filters",
-
-    paymentCash:
-      "Cash",
-
-    paymentQris:
-      "QRIS",
-
-    openDetail:
-      "Open details",
-
-    closeDetail:
-      "Close details",
+      "Open a transaction to inspect items, payment, customer, status timeline, and cashout information.",
+    result: "results",
+    order: "Order",
+    customer: "Customer",
+    outletTable: "Outlet & table",
+    status: "Status",
+    payment: "Payment",
+    date: "Time",
+    total: "Total",
+    noTransactions: "No transactions match the current filters.",
+    loading: "Loading transaction ledger...",
+    error: "Failed to load transaction ledger.",
+    generalCustomer: "Walk-in customer",
+    noTable: "No table",
+    takeaway: "Takeaway",
+    dineIn: "Dine-in",
+    details: "Transaction details",
+    items: "Order items",
+    qty: "Qty",
+    addons: "Add-ons",
+    customerInfo: "Customer information",
+    paymentInfo: "Payment",
+    orderInfo: "Order & outlet",
+    timeline: "Status timeline",
+    financial: "Value breakdown",
+    orderValue: "Order value",
+    discount: "Discount",
+    pointsDiscount: "Points discount",
+    tax: "Tax",
+    service: "Service",
+    finalTotal: "Final total",
+    cashReceived: "Cash received",
+    cashChange: "Change",
+    transactionId: "Transaction ID",
+    issuer: "Issuer",
+    cashout: "Cashout",
+    cashouted: "Cashed out",
+    notCashouted: "Not cashed out",
+    created: "Order created",
+    confirmed: "Confirmed",
+    preparing: "Preparing",
+    ready: "Ready",
+    completed: "Completed",
+    cancelled: "Cancelled",
+    pending: "Pending",
+    cancelReason: "Cancellation reason",
+    adminNotes: "Admin notes",
+    page: "Page",
+    of: "of",
+    previous: "Previous",
+    next: "Next",
+    exportedRows: "rows exported",
+    truncated:
+      "The result exceeds 50,000 rows. Export is limited to the first 50,000 transactions matching the filter.",
+    activePeriod: "Active period",
+    activeBranch: "Active branch",
   },
 } as const;
 
-function readField(
-  value:
-    unknown,
-  names:
-    string[],
-): unknown {
-  if (
-    !value ||
-    typeof value !==
-      "object"
-  ) {
-    return undefined;
-  }
-
-  const record =
-    value as AnyRecord;
-
-  const normalizedNames =
-    new Set(
-      names.map(
-        (
-          name,
-        ) =>
-          name
-            .replace(
-              /_/g,
-              "",
-            )
-            .toLowerCase(),
-      ),
-    );
-
-  for (
-    const [
-      key,
-      fieldValue,
-    ] of Object.entries(
-      record,
-    )
-  ) {
-    const normalizedKey =
-      key
-        .replace(
-          /_/g,
-          "",
-        )
-        .toLowerCase();
-
-    if (
-      normalizedNames.has(
-        normalizedKey,
-      ) &&
-      fieldValue !==
-        null &&
-      fieldValue !==
-        undefined &&
-      String(
-        fieldValue,
-      ).trim() !==
-        ""
-    ) {
-      return fieldValue;
-    }
-  }
-
-  return undefined;
+function pad(value: number) {
+  return String(value).padStart(2, "0");
 }
 
-function money(
-  value:
-    unknown,
-  locale:
-    Locale,
-) {
-  const numeric =
-    Number(
-      value ??
-        0,
-    );
-
-  return new Intl.NumberFormat(
-    locale ===
-      "id"
-      ? "id-ID"
-      : "en-US",
-    {
-      style:
-        "currency",
-      currency:
-        "IDR",
-      maximumFractionDigits:
-        0,
-    },
-  ).format(
-    Number.isFinite(
-      numeric,
-    )
-      ? numeric
-      : 0,
-  );
+function toDateInput(date: Date) {
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 }
 
-function number(
-  value:
-    unknown,
-  locale:
-    Locale,
-) {
-  const numeric =
-    Number(
-      value ??
-        0,
-    );
+function periodRange(preset: PeriodPreset) {
+  const now = new Date();
+  const today = toDateInput(now);
 
-  return new Intl.NumberFormat(
-    locale ===
-      "id"
-      ? "id-ID"
-      : "en-US",
-  ).format(
-    Number.isFinite(
-      numeric,
-    )
-      ? numeric
-      : 0,
-  );
-}
+  if (preset === "all") return { start: "", end: "" };
+  if (preset === "today") return { start: today, end: today };
 
-function safeDate(
-  value:
-    unknown,
-): Date | null {
-  if (
-    !value
-  ) {
-    return null;
-  }
-
-  const date =
-    new Date(
-      String(
-        value,
-      ),
-    );
-
-  return Number.isNaN(
-    date.getTime(),
-  )
-    ? null
-    : date;
-}
-
-function formatDateTime(
-  value:
-    unknown,
-  locale:
-    Locale,
-) {
-  const date =
-    safeDate(
-      value,
-    );
-
-  if (
-    !date
-  ) {
-    return "-";
-  }
-
-  return new Intl.DateTimeFormat(
-    locale ===
-      "id"
-      ? "id-ID"
-      : "en-US",
-    {
-      day:
-        "2-digit",
-      month:
-        "short",
-      year:
-        "numeric",
-      hour:
-        "2-digit",
-      minute:
-        "2-digit",
-    },
-  ).format(
-    date,
-  );
-}
-
-function getPaymentStatus(
-  order:
-    unknown,
-): "paid" | "waiting" | "expired" | "other" {
-  const raw =
-    String(
-      readField(
-        order,
-        [
-          "paymentStatus",
-          "payment_status",
-        ],
-      ) ??
-        "",
-    )
-      .trim()
-      .toLowerCase();
-
-  if (
-    raw ===
-      "2" ||
-    raw ===
-      "paid"
-  ) {
-    return "paid";
-  }
-
-  if (
-    raw ===
-      "1" ||
-    raw ===
-      "waiting" ||
-    raw ===
-      "pending"
-  ) {
-    return "waiting";
-  }
-
-  if (
-    raw ===
-      "3" ||
-    raw ===
-      "expired"
-  ) {
-    return "expired";
-  }
-
-  return "other";
-}
-
-function getPaymentMethod(
-  order:
-    unknown,
-): string {
-  return String(
-    readField(
-      order,
-      [
-        "paymentMethod",
-        "payment_method",
-      ],
-    ) ??
-      "",
-  )
-    .trim()
-    .toLowerCase();
-}
-
-function getBranchName(
-  order:
-    unknown,
-): string {
-  return String(
-    readField(
-      order,
-      [
-        "branchName",
-        "branch_name",
-      ],
-    ) ??
-      "",
-  ).trim();
-}
-
-function getTableName(
-  order:
-    unknown,
-  unknownLabel:
-    string,
-) {
-  const explicit =
-    readField(
-      order,
-      [
-        "table_name",
-        "tableName",
-      ],
-    );
-
-  if (
-    explicit
-  ) {
-    return String(
-      explicit,
-    );
-  }
-
-  const tableNumber =
-    readField(
-      order,
-      [
-        "table_number",
-        "tableNumber",
-      ],
-    );
-
-  if (
-    tableNumber
-  ) {
-    return `Meja ${tableNumber}`;
-  }
-
-  return unknownLabel;
-}
-
-function getOrderCode(
-  order:
-    unknown,
-) {
-  return String(
-    readField(
-      order,
-      [
-        "order_code",
-        "orderCode",
-      ],
-    ) ??
-      readField(
-        order,
-        [
-          "id",
-        ],
-      ) ??
-      "-",
-  );
-}
-
-function getCustomerName(
-  order:
-    unknown,
-  fallback:
-    string,
-) {
-  const value =
-    readField(
-      order,
-      [
-        "customerName",
-        "customer_name",
-        "name",
-      ],
-    );
-
-  return value
-    ? String(
-        value,
-      )
-    : fallback;
-}
-
-function getTotal(
-  order:
-    unknown,
-) {
-  const value =
-    readField(
-      order,
-      [
-        "totalPrice",
-        "total_price",
-        "total_after_discount",
-        "totalAfterDiscount",
-        "total",
-      ],
-    );
-
-  const numeric =
-    Number(
-      value ??
-        0,
-    );
-
-  return Number.isFinite(
-    numeric,
-  )
-    ? numeric
-    : 0;
-}
-
-function getCreatedAt(
-  order:
-    unknown,
-) {
-  return readField(
-    order,
-    [
-      "createdAt",
-      "created_at",
-    ],
-  );
-}
-
-function getStatus(
-  order:
-    unknown,
-) {
-  return String(
-    readField(
-      order,
-      [
-        "status",
-      ],
-    ) ??
-      "",
-  ).toLowerCase();
-}
-
-function withinDateFilter(
-  value:
-    unknown,
-  filter:
-    DateFilter,
-) {
-  if (
-    filter ===
-    "all"
-  ) {
-    return true;
-  }
-
-  const date =
-    safeDate(
-      value,
-    );
-
-  if (
-    !date
-  ) {
-    return false;
-  }
-
-  const now =
-    new Date();
-
-  if (
-    filter ===
-    "today"
-  ) {
-    return (
-      date.getFullYear() ===
-        now.getFullYear() &&
-      date.getMonth() ===
-        now.getMonth() &&
-      date.getDate() ===
-        now.getDate()
-    );
-  }
-
-  const days =
-    filter ===
-    "7days"
-      ? 7
-      : 30;
-
-  const threshold =
-    new Date(
-      now,
-    );
-
-  threshold.setDate(
-    threshold.getDate() -
-      days,
-  );
-
-  return (
-    date >=
-      threshold &&
-    date <=
-      now
-  );
-}
-
-function getStatusLabel(
-  status:
-    string,
-  locale:
-    Locale,
-) {
-  const t =
-    copy[locale];
-
-  const labels:
-    Record<
-      string,
-      string
-    > = {
-      completed:
-        t.completed,
-      cancelled:
-        t.cancelled,
-      pending:
-        t.pending,
-      confirmed:
-        t.confirmed,
-      preparing:
-        t.preparing,
-      ready:
-        t.ready,
+  if (preset === "month") {
+    return {
+      start: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-01`,
+      end: today,
     };
+  }
 
-  return labels[
-    status
-  ] ??
-    status;
+  const days = preset === "7days" ? 6 : 29;
+  const start = new Date(now);
+  start.setDate(start.getDate() - days);
+
+  return { start: toDateInput(start), end: today };
+}
+
+function formatCurrency(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale === "id" ? "id-ID" : "en-US", {
+    style: "currency",
+    currency: "IDR",
+    maximumFractionDigits: 0,
+  }).format(Number(value || 0));
+}
+
+function formatNumber(value: number, locale: Locale) {
+  return new Intl.NumberFormat(locale === "id" ? "id-ID" : "en-US").format(
+    Number(value || 0),
+  );
+}
+
+function formatDateTime(value: string | null, locale: Locale) {
+  if (!value) return "-";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "-";
+
+  return new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-US", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function safeFilename(value: string) {
+  return value.replace(/[^a-zA-Z0-9-_]+/g, "-").replace(/-+/g, "-");
+}
+
+function escapeCsv(value: unknown) {
+  const text = String(value ?? "");
+  return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+function statusLabel(status: string, locale: Locale) {
+  const t = copy[locale];
+  const labels: Record<string, string> = {
+    pending: t.pending,
+    confirmed: t.confirmed,
+    preparing: t.preparing,
+    ready: t.ready,
+    completed: t.completed,
+    cancelled: t.cancelled,
+  };
+  return labels[status] ?? status;
+}
+
+function paymentLabel(status: LedgerTransaction["paymentStatusLabel"], locale: Locale) {
+  const t = copy[locale];
+  if (status === "paid") return t.paid;
+  if (status === "waiting") return t.waiting;
+  if (status === "expired") return t.expired;
+  return t.other;
 }
 
 export default function AdminLedgerPage() {
-  const params =
-    useParams<{
-      mitraSlug:
-        string;
-    }>();
+  const params = useParams<{ mitraSlug: string }>();
+  const slug = String(params.mitraSlug ?? "");
+  const locale = useLanguageStore((state) => state.locale) as Locale;
+  const t = copy[locale];
 
-  const slug =
-    String(
-      params.mitraSlug ??
-        "",
-    );
+  const [data, setData] = useState<LedgerData | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState("");
+  const [exporting, setExporting] = useState<ExportType | null>(null);
+  const [exportNotice, setExportNotice] = useState("");
+  const [expandedId, setExpandedId] = useState<number | null>(null);
 
-  const locale =
-    useLanguageStore(
-      (
-        state,
-      ) =>
-        state.locale,
-    ) as Locale;
-
-  const t =
-    copy[locale];
-
-  const {
-    orderHistory,
-    fetchOrderHistory,
-    loading,
-  } =
-    useOrderStore();
-
-  const {
-    items:
-      menuItems,
-    setMenu,
-  } =
-    useMenuStore();
-
-  const [
-    search,
-    setSearch,
-  ] =
-    useState(
-      "",
-    );
-
-  const [
-    dateFilter,
-    setDateFilter,
-  ] =
-    useState<DateFilter>(
-      "all",
-    );
-
-  const [
-    statusFilter,
-    setStatusFilter,
-  ] =
-    useState(
-      "all",
-    );
-
-  const [
-    paymentFilter,
-    setPaymentFilter,
-  ] =
-    useState<PaymentFilter>(
-      "all",
-    );
-
-  const [
-    branchFilter,
-    setBranchFilter,
-  ] =
-    useState(
-      "all",
-    );
-
-  const [
-    expandedId,
-    setExpandedId,
-  ] =
-    useState<
-      string |
-      number |
-      null
-    >(
-      null,
-    );
-
-  const [
-    showFilters,
-    setShowFilters,
-  ] =
-    useState(
-      false,
-    );
-
-  const [
-    refreshing,
-    setRefreshing,
-  ] =
-    useState(
-      false,
-    );
+  const [search, setSearch] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [branch, setBranch] = useState("all");
+  const [period, setPeriod] = useState<PeriodPreset>("all");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [status, setStatus] = useState("all");
+  const [paymentStatus, setPaymentStatus] = useState("all");
+  const [paymentMethod, setPaymentMethod] = useState("all");
+  const [page, setPage] = useState(1);
 
   useEffect(() => {
-    if (
-      !slug
-    ) {
+    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => window.clearTimeout(timer);
+  }, [search]);
+
+  const loadLedger = async (mode: "load" | "refresh" = "load") => {
+    if (!slug) return;
+
+    if (mode === "refresh") setRefreshing(true);
+    else setLoading(true);
+
+    setError("");
+
+    try {
+      const query = new URLSearchParams({
+        slug,
+        page: String(page),
+        limit: "20",
+        branch,
+        status,
+        paymentStatus,
+        paymentMethod,
+      });
+
+      if (debouncedSearch) query.set("search", debouncedSearch);
+      if (startDate && endDate) {
+        query.set("start", startDate);
+        query.set("end", endDate);
+      }
+
+      const response = await fetch(`/api/pos/ledger?${query.toString()}`, {
+        cache: "no-store",
+        credentials: "include",
+      });
+      const result = await response.json();
+
+      if (!response.ok || !result.success) {
+        throw new Error(result.message || t.error);
+      }
+
+      setData(result.data as LedgerData);
+      setExpandedId(null);
+    } catch (loadError) {
+      setError(loadError instanceof Error ? loadError.message : t.error);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadLedger();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    slug,
+    page,
+    branch,
+    startDate,
+    endDate,
+    status,
+    paymentStatus,
+    paymentMethod,
+    debouncedSearch,
+  ]);
+
+  const applyPeriod = (preset: PeriodPreset) => {
+    setPeriod(preset);
+    setPage(1);
+
+    if (preset === "custom") {
+      if (!startDate || !endDate) {
+        const fallback = periodRange("30days");
+        setStartDate(fallback.start);
+        setEndDate(fallback.end);
+      }
       return;
     }
 
-    void fetchOrderHistory(
+    const range = periodRange(preset);
+    setStartDate(range.start);
+    setEndDate(range.end);
+  };
+
+  const resetFilters = () => {
+    setSearch("");
+    setDebouncedSearch("");
+    setBranch("all");
+    setPeriod("all");
+    setStartDate("");
+    setEndDate("");
+    setStatus("all");
+    setPaymentStatus("all");
+    setPaymentMethod("all");
+    setPage(1);
+  };
+
+  const selectedBranchName = useMemo(() => {
+    if (branch === "all") return t.allBranches;
+    if (branch === "main") return t.mainBranch;
+    return data?.branches.find((item) => String(item.id) === branch)?.name ?? branch;
+  }, [branch, data?.branches, t.allBranches, t.mainBranch]);
+
+  const activePeriodLabel = useMemo(() => {
+    if (!startDate || !endDate) return t.allTime;
+    const start = new Date(`${startDate}T00:00:00`);
+    const end = new Date(`${endDate}T00:00:00`);
+    const formatter = new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-US", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    return `${formatter.format(start)} – ${formatter.format(end)}`;
+  }, [endDate, locale, startDate, t.allTime]);
+
+  const fetchExportData = async () => {
+    const query = new URLSearchParams({
       slug,
-    );
+      branch,
+      status,
+      paymentStatus,
+      paymentMethod,
+      export: "1",
+    });
 
-    const controller =
-      new AbortController();
+    if (debouncedSearch) query.set("search", debouncedSearch);
+    if (startDate && endDate) {
+      query.set("start", startDate);
+      query.set("end", endDate);
+    }
 
-    fetch(
-      `/api/products?slug=${encodeURIComponent(
-        slug,
-      )}`,
-      {
-        signal:
-          controller.signal,
-        cache:
-          "no-store",
-        credentials:
-          "include",
-      },
-    )
-      .then(
-        (
-          response,
-        ) =>
-          response.json(),
-      )
-      .then(
-        (
-          data,
-        ) => {
-          if (
-            !data.success
-          ) {
-            return;
-          }
+    const response = await fetch(`/api/pos/ledger?${query.toString()}`, {
+      cache: "no-store",
+      credentials: "include",
+    });
+    const result = await response.json();
 
-          const itemsData =
-            Array.isArray(
-              data.data,
-            )
-              ? data.data
-              : data.data
-                  ?.items ??
-                [];
+    if (!response.ok || !result.success) {
+      throw new Error(result.message || t.error);
+    }
 
-          const categoriesData =
-            data.data
-              ?.categories ??
-            [];
+    return result.data as LedgerData;
+  };
 
-          setMenu(
-            itemsData,
-            categoriesData,
-          );
-        },
-      )
-      .catch(
-        (
-          error,
-        ) => {
-          if (
-            error instanceof
-              DOMException &&
-            error.name ===
-              "AbortError"
-          ) {
-            return;
-          }
+  const exportFile = async (type: ExportType) => {
+    if (exporting) return;
 
-          console.error(
-            "[LEDGER_PRODUCTS_ERROR]",
-            error,
-          );
-        },
+    setExporting(type);
+    setExportNotice("");
+    setError("");
+
+    try {
+      const exportData = await fetchExportData();
+      const fileBase = safeFilename(
+        `ledger_${selectedBranchName}_${startDate || "all"}_${endDate || "all"}`,
       );
 
-    return () =>
-      controller.abort();
-  }, [
-    fetchOrderHistory,
-    setMenu,
-    slug,
-  ]);
+      const rows = exportData.transactions.map((tx, index) => ({
+        No: index + 1,
+        Order: tx.orderCode,
+        Customer: tx.customerName || t.generalCustomer,
+        Cabang: tx.branchName || t.mainBranch,
+        Meja: tx.tableName || tx.manualTableInfo || t.noTable,
+        Tipe: tx.orderType === "takeaway" ? t.takeaway : t.dineIn,
+        Status: statusLabel(tx.status, locale),
+        Pembayaran: paymentLabel(tx.paymentStatusLabel, locale),
+        Metode: tx.paymentMethod === "cash" ? t.cash : tx.paymentMethod === "qris" ? t.qris : tx.paymentMethod || t.other,
+        Tanggal: formatDateTime(tx.createdAt, locale),
+        Total: tx.total,
+        Cashout: tx.isCashouted ? t.cashouted : t.notCashouted,
+      }));
 
-  const branches =
-    useMemo(
-      () => {
-        const values =
-          new Set<string>();
-
-        for (
-          const order of
-          orderHistory
-        ) {
-          const branchName =
-            getBranchName(
-              order,
-            );
-
-          if (
-            branchName
-          ) {
-            values.add(
-              branchName,
-            );
-          }
-        }
-
-        return Array.from(
-          values,
-        ).sort(
-          (
-            a,
-            b,
-          ) =>
-            a.localeCompare(
-              b,
-            ),
-        );
-      },
-      [
-        orderHistory,
-      ],
-    );
-
-  const filtered =
-    useMemo(
-      () => {
-        const query =
-          search
-            .trim()
-            .toLowerCase();
-
-        return orderHistory.filter(
-          (
-            order,
-          ) => {
-            const createdAt =
-              getCreatedAt(
-                order,
-              );
-
-            if (
-              !withinDateFilter(
-                createdAt,
-                dateFilter,
-              )
-            ) {
-              return false;
-            }
-
-            const status =
-              getStatus(
-                order,
-              );
-
-            if (
-              statusFilter !==
-                "all" &&
-              status !==
-                statusFilter
-            ) {
-              return false;
-            }
-
-            const paymentStatus =
-              getPaymentStatus(
-                order,
-              );
-
-            if (
-              paymentFilter !==
-                "all" &&
-              paymentStatus !==
-                paymentFilter
-            ) {
-              return false;
-            }
-
-            const branchName =
-              getBranchName(
-                order,
-              );
-
-            if (
-              branchFilter !==
-                "all" &&
-              branchName !==
-                branchFilter
-            ) {
-              return false;
-            }
-
-            if (
-              !query
-            ) {
-              return true;
-            }
-
-            const haystack =
-              [
-                getOrderCode(
-                  order,
-                ),
-                getTableName(
-                  order,
-                  "",
-                ),
-                getCustomerName(
-                  order,
-                  "",
-                ),
-                branchName,
-                getPaymentMethod(
-                  order,
-                ),
-                status,
-              ]
-                .join(
-                  " ",
-                )
-                .toLowerCase();
-
-            return haystack.includes(
-              query,
-            );
-          },
-        );
-      },
-      [
-        branchFilter,
-        dateFilter,
-        orderHistory,
-        paymentFilter,
-        search,
-        statusFilter,
-      ],
-    );
-
-  const paidOrders =
-    useMemo(
-      () =>
-        filtered.filter(
-          (
-            order,
-          ) =>
-            getPaymentStatus(
-              order,
-            ) ===
-            "paid",
-        ),
-      [
-        filtered,
-      ],
-    );
-
-  const paidRevenue =
-    useMemo(
-      () =>
-        paidOrders.reduce(
-          (
-            sum,
-            order,
-          ) =>
-            sum +
-            getTotal(
-              order,
-            ),
-          0,
-        ),
-      [
-        paidOrders,
-      ],
-    );
-
-  const cancelledCount =
-    useMemo(
-      () =>
-        filtered.filter(
-          (
-            order,
-          ) =>
-            getStatus(
-              order,
-            ) ===
-            "cancelled",
-        ).length,
-      [
-        filtered,
-      ],
-    );
-
-  const activeFilterCount =
-    [
-      dateFilter !==
-        "all",
-      statusFilter !==
-        "all",
-      paymentFilter !==
-        "all",
-      branchFilter !==
-        "all",
-    ].filter(
-      Boolean,
-    ).length;
-
-  const clearFilters =
-    () => {
-      setDateFilter(
-        "all",
-      );
-      setStatusFilter(
-        "all",
-      );
-      setPaymentFilter(
-        "all",
-      );
-      setBranchFilter(
-        "all",
-      );
-      setSearch(
-        "",
-      );
-    };
-
-  const handleRefresh =
-    async () => {
-      if (
-        refreshing ||
-        !slug
-      ) {
-        return;
+      if (type === "xlsx") {
+        const XLSX = await import("xlsx");
+        const workbook = XLSX.utils.book_new();
+        const metadata = [
+          [t.title],
+          [t.activeBranch, selectedBranchName],
+          [t.activePeriod, activePeriodLabel],
+          [t.records, exportData.summary.records],
+          [t.paidRevenue, exportData.summary.paidRevenue],
+          [t.paidTransactions, exportData.summary.paidTransactions],
+          [],
+        ];
+        const sheet = XLSX.utils.aoa_to_sheet(metadata);
+        XLSX.utils.sheet_add_json(sheet, rows, {
+          origin: metadata.length,
+          skipHeader: false,
+        });
+        sheet["!cols"] = [
+          { wch: 6 },
+          { wch: 20 },
+          { wch: 24 },
+          { wch: 24 },
+          { wch: 18 },
+          { wch: 14 },
+          { wch: 16 },
+          { wch: 16 },
+          { wch: 14 },
+          { wch: 24 },
+          { wch: 18 },
+          { wch: 18 },
+        ];
+        XLSX.utils.book_append_sheet(workbook, sheet, "Ledger");
+        XLSX.writeFile(workbook, `${fileBase}.xlsx`);
       }
 
-      setRefreshing(
-        true,
-      );
-
-      try {
-        await fetchOrderHistory(
-          slug,
-        );
-      } finally {
-        setRefreshing(
-          false,
-        );
-      }
-    };
-
-  const exportToTSV =
-    () => {
-      if (
-        !filtered.length
-      ) {
-        return;
-      }
-
-      const headers =
-        [
-          "Order ID",
-          "Kode Order",
-          "Outlet",
-          "Meja",
-          "Tanggal",
-          "Status",
-          "Payment Status",
-          "Payment Method",
-          "Total",
+      if (type === "csv") {
+        const csvRows: string[][] = [
+          [t.title],
+          [t.activeBranch, selectedBranchName],
+          [t.activePeriod, activePeriodLabel],
+          [],
+          [
+            "No",
+            t.order,
+            t.customer,
+            t.branch,
+            "Meja",
+            "Tipe",
+            t.status,
+            t.payment,
+            t.paymentMethod,
+            t.date,
+            t.total,
+            t.cashout,
+          ],
+          ...exportData.transactions.map((tx, index) => [
+            String(index + 1),
+            tx.orderCode,
+            tx.customerName || t.generalCustomer,
+            tx.branchName || t.mainBranch,
+            tx.tableName || tx.manualTableInfo || t.noTable,
+            tx.orderType === "takeaway" ? t.takeaway : t.dineIn,
+            statusLabel(tx.status, locale),
+            paymentLabel(tx.paymentStatusLabel, locale),
+            tx.paymentMethod === "cash" ? t.cash : tx.paymentMethod === "qris" ? t.qris : tx.paymentMethod || t.other,
+            formatDateTime(tx.createdAt, locale),
+            String(tx.total),
+            tx.isCashouted ? t.cashouted : t.notCashouted,
+          ]),
         ];
 
-      const rows =
-        filtered.map(
-          (
-            order,
-          ) => [
-            String(
-              readField(
-                order,
-                [
-                  "id",
-                ],
-              ) ??
-                "",
-            ),
-            getOrderCode(
-              order,
-            ),
-            getBranchName(
-              order,
-            ) ||
-              t.mainOutlet,
-            getTableName(
-              order,
-              t.unknownTable,
-            ),
-            formatDateTime(
-              getCreatedAt(
-                order,
-              ),
-              locale,
-            ),
-            getStatus(
-              order,
-            ),
-            getPaymentStatus(
-              order,
-            ),
-            getPaymentMethod(
-              order,
-            ),
-            String(
-              getTotal(
-                order,
-              ),
-            ),
-          ],
+        const content = `\uFEFF${csvRows
+          .map((row) => row.map(escapeCsv).join(","))
+          .join("\n")}`;
+        const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement("a");
+        anchor.href = url;
+        anchor.download = `${fileBase}.csv`;
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+        URL.revokeObjectURL(url);
+      }
+
+      if (type === "pdf") {
+        const { jsPDF } = await import("jspdf");
+        const { autoTable } = await import("jspdf-autotable");
+        const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+
+        doc.setFontSize(16);
+        doc.text(t.title, 14, 15);
+        doc.setFontSize(9);
+        doc.text(`${t.activeBranch}: ${selectedBranchName}`, 14, 22);
+        doc.text(`${t.activePeriod}: ${activePeriodLabel}`, 14, 27);
+        doc.text(
+          `${t.records}: ${formatNumber(exportData.summary.records, locale)} | ${t.paidRevenue}: ${formatCurrency(exportData.summary.paidRevenue, locale)}`,
+          14,
+          32,
         );
 
-      const tsv =
-        [
-          headers.join(
-            "\t",
-          ),
-          ...rows.map(
-            (
-              row,
-            ) =>
-              row.join(
-                "\t",
-              ),
-          ),
-        ].join(
-          "\n",
-        );
+        autoTable(doc, {
+          startY: 38,
+          head: [[
+            "No",
+            t.order,
+            t.customer,
+            t.branch,
+            "Meja",
+            t.status,
+            t.payment,
+            t.paymentMethod,
+            t.date,
+            t.total,
+          ]],
+          body: exportData.transactions.map((tx, index) => [
+            String(index + 1),
+            tx.orderCode,
+            tx.customerName || t.generalCustomer,
+            tx.branchName || t.mainBranch,
+            tx.tableName || tx.manualTableInfo || t.noTable,
+            statusLabel(tx.status, locale),
+            paymentLabel(tx.paymentStatusLabel, locale),
+            tx.paymentMethod === "cash" ? t.cash : tx.paymentMethod === "qris" ? t.qris : tx.paymentMethod || t.other,
+            formatDateTime(tx.createdAt, locale),
+            formatCurrency(tx.total, locale),
+          ]),
+          styles: { fontSize: 7.2, cellPadding: 2 },
+          headStyles: { fontStyle: "bold" },
+          margin: { left: 14, right: 14 },
+        });
 
-      const blob =
-        new Blob(
-          [
-            "\uFEFF",
-            tsv,
-          ],
-          {
-            type:
-              "text/tab-separated-values;charset=utf-8;",
-          },
-        );
+        doc.save(`${fileBase}.pdf`);
+      }
 
-      const url =
-        URL.createObjectURL(
-          blob,
-        );
+      if (exportData.export.truncated) setExportNotice(t.truncated);
+    } catch (exportError) {
+      setError(exportError instanceof Error ? exportError.message : t.error);
+    } finally {
+      setExporting(null);
+    }
+  };
 
-      const link =
-        document.createElement(
-          "a",
-        );
+  const summary = data?.summary ?? {
+    records: 0,
+    paidRevenue: 0,
+    paidTransactions: 0,
+    waitingTransactions: 0,
+    cancelledTransactions: 0,
+  };
 
-      link.href =
-        url;
-
-      link.download =
-        `ledger-${new Date()
-          .toISOString()
-          .slice(
-            0,
-            10,
-          )}.tsv`;
-
-      document.body.appendChild(
-        link,
-      );
-
-      link.click();
-      link.remove();
-
-      URL.revokeObjectURL(
-        url,
-      );
-    };
-
-  if (
-    loading &&
-    !orderHistory.length
-  ) {
-    return (
-      <div className="flex min-h-[520px] flex-col items-center justify-center">
-        <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-black/[0.08] bg-white shadow-sm">
-          <Loader2 className="h-5 w-5 animate-spin" />
-        </div>
-
-        <p className="mt-4 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-          {
-            t.loading
-          }
-        </p>
-      </div>
-    );
-  }
+  const firstRecord = data?.pagination.total
+    ? (data.pagination.page - 1) * data.pagination.limit + 1
+    : 0;
+  const lastRecord = data?.pagination.total
+    ? Math.min(data.pagination.page * data.pagination.limit, data.pagination.total)
+    : 0;
 
   return (
     <div className="space-y-6 pb-16">
-      {/* PAGE HEADER */}
-      <section className="flex flex-col gap-5 border-b border-black/[0.08] pb-7 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-            <ReceiptText
-              size={
-                13
-              }
-            />
-
-            {
-              t.eyebrow
-            }
-          </div>
-
-          <h2 className="mt-3 text-4xl font-semibold tracking-[-0.055em] sm:text-5xl">
-            {
-              t.title
-            }
-          </h2>
-
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-black/40">
-            {
-              t.subtitle
-            }
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={
-              handleRefresh
-            }
-            disabled={
-              refreshing
-            }
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold shadow-sm transition hover:border-black/20 disabled:opacity-50"
-          >
-            <RefreshCw
-              size={
-                14
-              }
-              className={
-                refreshing
-                  ? "animate-spin"
-                  : ""
-              }
-            />
-
-            {
-              refreshing
-                ? t.refreshing
-                : t.refresh
-            }
-          </button>
-
-          <button
-            type="button"
-            onClick={
-              exportToTSV
-            }
-            disabled={
-              !filtered.length
-            }
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-black px-4 text-xs font-extrabold text-white transition hover:bg-[#262626] disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <Download
-              size={
-                14
-              }
-            />
-
-            {
-              t.export
-            }
-          </button>
-        </div>
-      </section>
-
-      {/* SUMMARY */}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard
-          icon={
-            CircleDollarSign
-          }
-          label={
-            t.paidRevenue
-          }
-          value={
-            money(
-              paidRevenue,
-              locale,
-            )
-          }
-          dark
-        />
-
-        <SummaryCard
-          icon={
-            CheckCircle2
-          }
-          label={
-            t.paidTransactions
-          }
-          value={
-            number(
-              paidOrders.length,
-              locale,
-            )
-          }
-        />
-
-        <SummaryCard
-          icon={
-            XCircle
-          }
-          label={
-            t.cancelledTransactions
-          }
-          value={
-            number(
-              cancelledCount,
-              locale,
-            )
-          }
-        />
-
-        <SummaryCard
-          icon={
-            ReceiptText
-          }
-          label={
-            t.filteredRecords
-          }
-          value={
-            number(
-              filtered.length,
-              locale,
-            )
-          }
-        />
-      </section>
-
-      {/* SEARCH + FILTER */}
-      <section className="rounded-[24px] border border-black/[0.08] bg-white p-4">
-        <div className="flex flex-col gap-3 lg:flex-row">
-          <div className="relative flex-1">
-            <Search
-              size={
-                15
-              }
-              className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/25"
-            />
-
-            <input
-              type="search"
-              value={
-                search
-              }
-              onChange={(
-                event,
-              ) =>
-                setSearch(
-                  event.target.value,
-                )
-              }
-              placeholder={
-                t.search
-              }
-              className="h-11 w-full rounded-xl border border-black/[0.08] bg-[#fafaf8] pl-10 pr-4 text-xs font-semibold text-black outline-none transition placeholder:text-black/25 focus:border-black/20 focus:bg-white"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={() =>
-              setShowFilters(
-                (
-                  current,
-                ) =>
-                  !current,
-              )
-            }
-            className={[
-              "inline-flex h-11 items-center justify-center gap-2 rounded-xl border px-4 text-xs font-extrabold transition",
-              showFilters ||
-              activeFilterCount >
-                0
-                ? "border-black bg-black text-white"
-                : "border-black/[0.08] bg-white text-black/55 hover:border-black/20",
-            ].join(
-              " ",
-            )}
-          >
-            <SlidersHorizontal
-              size={
-                14
-              }
-            />
-
-            {
-              t.filters
-            }
-
-            {activeFilterCount >
-              0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-white px-1.5 text-[9px] font-extrabold text-black">
-                {
-                  activeFilterCount
-                }
-              </span>
-            )}
-          </button>
-
-          {(activeFilterCount >
-            0 ||
-            search) && (
-            <button
-              type="button"
-              onClick={
-                clearFilters
-              }
-              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold text-black/45 transition hover:text-black"
-            >
-              <X
-                size={
-                  14
-                }
-              />
-
-              {
-                t.clearFilters
-              }
-            </button>
-          )}
-        </div>
-
-        <AnimatePresence
-          initial={
-            false
-          }
-        >
-          {showFilters && (
-            <motion.div
-              initial={{
-                height:
-                  0,
-                opacity:
-                  0,
-              }}
-              animate={{
-                height:
-                  "auto",
-                opacity:
-                  1,
-              }}
-              exit={{
-                height:
-                  0,
-                opacity:
-                  0,
-              }}
-              className="overflow-hidden"
-            >
-              <div className="mt-4 grid gap-3 border-t border-black/[0.07] pt-4 md:grid-cols-2 xl:grid-cols-4">
-                <SelectField
-                  icon={
-                    CalendarDays
-                  }
-                  label={
-                    t.filterPeriod
-                  }
-                  value={
-                    dateFilter
-                  }
-                  onChange={(
-                    value,
-                  ) =>
-                    setDateFilter(
-                      value as DateFilter,
-                    )
-                  }
-                >
-                  <option value="all">
-                    {
-                      t.allTime
-                    }
-                  </option>
-
-                  <option value="today">
-                    {
-                      t.today
-                    }
-                  </option>
-
-                  <option value="7days">
-                    {
-                      t.last7Days
-                    }
-                  </option>
-
-                  <option value="30days">
-                    {
-                      t.last30Days
-                    }
-                  </option>
-                </SelectField>
-
-                <SelectField
-                  icon={
-                    Filter
-                  }
-                  label={
-                    t.filterStatus
-                  }
-                  value={
-                    statusFilter
-                  }
-                  onChange={
-                    setStatusFilter
-                  }
-                >
-                  <option value="all">
-                    {
-                      t.allStatuses
-                    }
-                  </option>
-
-                  {STATUS_VALUES.map(
-                    (
-                      status,
-                    ) => (
-                      <option
-                        key={
-                          status
-                        }
-                        value={
-                          status
-                        }
-                      >
-                        {
-                          getStatusLabel(
-                            status,
-                            locale,
-                          )
-                        }
-                      </option>
-                    ),
-                  )}
-                </SelectField>
-
-                <SelectField
-                  icon={
-                    CreditCard
-                  }
-                  label={
-                    t.filterPayment
-                  }
-                  value={
-                    paymentFilter
-                  }
-                  onChange={(
-                    value,
-                  ) =>
-                    setPaymentFilter(
-                      value as PaymentFilter,
-                    )
-                  }
-                >
-                  <option value="all">
-                    {
-                      t.allPayments
-                    }
-                  </option>
-
-                  <option value="paid">
-                    {
-                      t.paid
-                    }
-                  </option>
-
-                  <option value="waiting">
-                    {
-                      t.waiting
-                    }
-                  </option>
-
-                  <option value="expired">
-                    {
-                      t.expired
-                    }
-                  </option>
-                </SelectField>
-
-                <SelectField
-                  icon={
-                    Store
-                  }
-                  label={
-                    t.filterBranch
-                  }
-                  value={
-                    branchFilter
-                  }
-                  onChange={
-                    setBranchFilter
-                  }
-                >
-                  <option value="all">
-                    {
-                      t.allBranches
-                    }
-                  </option>
-
-                  {branches.map(
-                    (
-                      branchName,
-                    ) => (
-                      <option
-                        key={
-                          branchName
-                        }
-                        value={
-                          branchName
-                        }
-                      >
-                        {
-                          branchName
-                        }
-                      </option>
-                    ),
-                  )}
-                </SelectField>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-      </section>
-
-      {/* LEDGER */}
-      <section className="overflow-hidden rounded-[26px] border border-black/[0.08] bg-white">
-        <div className="flex flex-col gap-3 border-b border-black/[0.08] px-5 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">
+      <section className="overflow-hidden rounded-[30px] border border-black/[0.07] bg-white shadow-[0_18px_60px_rgba(0,0,0,0.035)]">
+        <div className="grid gap-7 px-5 py-6 sm:px-7 sm:py-7 xl:grid-cols-[minmax(0,1fr)_420px] xl:items-end">
           <div>
-            <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-              {
-                t.archive
-              }
-            </p>
-
-            <h3 className="mt-2 text-2xl font-semibold tracking-[-0.04em]">
-              {
-                number(
-                  filtered.length,
-                  locale,
-                )
-              }{" "}
-              {
-                t.records
-              }
-            </h3>
-
-            <p className="mt-1 text-xs leading-5 text-black/35">
-              {
-                t.archiveDesc
-              }
+            <div className="flex items-center gap-2 text-sm font-extrabold text-black/40">
+              <ReceiptText size={16} />
+              {t.eyebrow}
+            </div>
+            <h1 className="mt-3 text-3xl font-semibold tracking-[-0.045em] text-black sm:text-4xl">
+              {t.title}
+            </h1>
+            <p className="mt-3 max-w-3xl text-sm leading-6 text-black/45 sm:text-[15px]">
+              {t.subtitle}
             </p>
           </div>
 
-          <div className="flex items-center gap-2 rounded-full bg-[#f4f4f0] px-3 py-2 text-[10px] font-extrabold text-black/40">
-            <Filter
-              size={
-                12
-              }
-            />
-
-            {activeFilterCount >
-              0
-              ? `${t.activeFilters}: ${activeFilterCount}`
-              : t.noActiveFilters}
-          </div>
-        </div>
-
-        {filtered.length ===
-        0 ? (
-          <div className="flex min-h-[280px] flex-col items-center justify-center px-6 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f3f3ef] text-black/25">
-              <ReceiptText
-                size={
-                  18
-                }
-              />
+          <div className="rounded-[24px] border border-black/[0.07] bg-[#f7f7f3] p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="text-xs font-bold text-black/35">{t.export}</p>
+                <p className="mt-1 text-sm font-extrabold text-black">
+                  {selectedBranchName} · {activePeriodLabel}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => void loadLedger("refresh")}
+                disabled={refreshing}
+                className="flex h-10 w-10 items-center justify-center rounded-xl border border-black/[0.08] bg-white text-black/50 transition hover:text-black disabled:opacity-50"
+                title={t.refresh}
+              >
+                <RefreshCw size={16} className={refreshing ? "animate-spin" : ""} />
+              </button>
             </div>
 
-            <p className="mt-4 max-w-sm text-sm font-semibold text-black/35">
-              {
-                t.noTransactions
-              }
+            <div className="mt-4 grid grid-cols-3 gap-2">
+              <ExportButton
+                icon={FileSpreadsheet}
+                label={t.exportExcel}
+                loading={exporting === "xlsx"}
+                disabled={Boolean(exporting) || summary.records === 0}
+                onClick={() => void exportFile("xlsx")}
+              />
+              <ExportButton
+                icon={FileText}
+                label={t.exportCsv}
+                loading={exporting === "csv"}
+                disabled={Boolean(exporting) || summary.records === 0}
+                onClick={() => void exportFile("csv")}
+              />
+              <ExportButton
+                icon={Download}
+                label={t.exportPdf}
+                loading={exporting === "pdf"}
+                disabled={Boolean(exporting) || summary.records === 0}
+                onClick={() => void exportFile("pdf")}
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section className="rounded-[28px] border border-black/[0.07] bg-white p-5 shadow-[0_16px_50px_rgba(0,0,0,0.03)] sm:p-6">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-extrabold text-black/45">
+              <Search size={16} />
+              {t.filters}
+            </div>
+            <p className="mt-1 text-sm text-black/35">
+              {selectedBranchName} · {activePeriodLabel}
             </p>
           </div>
-        ) : (
+
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-sm font-extrabold text-black/50 transition hover:border-black/20 hover:text-black"
+          >
+            <X size={15} />
+            {t.reset}
+          </button>
+        </div>
+
+        <div className="mt-5">
+          <label className="relative block">
+            <Search className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/25" size={17} />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              placeholder={t.search}
+              className="h-12 w-full rounded-2xl border border-black/[0.08] bg-[#fafaf8] pl-11 pr-4 text-sm font-semibold text-black outline-none transition placeholder:text-black/30 focus:border-black/20 focus:bg-white"
+            />
+          </label>
+        </div>
+
+        <div className="mt-5 grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+          <FilterSelect label={t.branch} value={branch} onChange={(value) => { setBranch(value); setPage(1); }} icon={Building2}>
+            <option value="all">{t.allBranches}</option>
+            <option value="main">{t.mainBranch}</option>
+            {(data?.branches ?? []).map((item) => (
+              <option key={item.id} value={String(item.id)}>{item.name}</option>
+            ))}
+          </FilterSelect>
+
+          <FilterSelect label={t.orderStatus} value={status} onChange={(value) => { setStatus(value); setPage(1); }} icon={ReceiptText}>
+            <option value="all">{t.allStatuses}</option>
+            {ORDER_STATUSES.map((item) => (
+              <option key={item} value={item}>{statusLabel(item, locale)}</option>
+            ))}
+          </FilterSelect>
+
+          <FilterSelect label={t.paymentStatus} value={paymentStatus} onChange={(value) => { setPaymentStatus(value); setPage(1); }} icon={WalletCards}>
+            <option value="all">{t.allPayments}</option>
+            <option value="paid">{t.paid}</option>
+            <option value="waiting">{t.waiting}</option>
+            <option value="expired">{t.expired}</option>
+            <option value="other">{t.other}</option>
+          </FilterSelect>
+
+          <FilterSelect label={t.paymentMethod} value={paymentMethod} onChange={(value) => { setPaymentMethod(value); setPage(1); }} icon={CreditCard}>
+            <option value="all">{t.allMethods}</option>
+            <option value="cash">{t.cash}</option>
+            <option value="qris">{t.qris}</option>
+          </FilterSelect>
+        </div>
+
+        <div className="mt-5 border-t border-black/[0.06] pt-5">
+          <p className="text-xs font-extrabold text-black/35">{t.period}</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {([
+              ["all", t.allTime],
+              ["today", t.today],
+              ["7days", t.last7],
+              ["30days", t.last30],
+              ["month", t.thisMonth],
+              ["custom", t.custom],
+            ] as Array<[PeriodPreset, string]>).map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => applyPeriod(value)}
+                className={[
+                  "rounded-xl border px-4 py-2.5 text-sm font-extrabold transition",
+                  period === value
+                    ? "border-black bg-black text-white"
+                    : "border-black/[0.08] bg-[#fafaf8] text-black/50 hover:border-black/20 hover:text-black",
+                ].join(" ")}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {period === "custom" && (
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:max-w-2xl">
+              <DateInput label={t.start} value={startDate} onChange={(value) => { setStartDate(value); setPage(1); }} />
+              <DateInput label={t.end} value={endDate} onChange={(value) => { setEndDate(value); setPage(1); }} />
+            </div>
+          )}
+        </div>
+      </section>
+
+      {error && (
+        <div className="rounded-2xl border border-red-200 bg-red-50 px-5 py-4 text-sm font-bold text-red-700">
+          {error}
+        </div>
+      )}
+
+      {exportNotice && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm font-bold text-amber-800">
+          {exportNotice}
+        </div>
+      )}
+
+      <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <MetricCard icon={ReceiptText} label={t.records} value={formatNumber(summary.records, locale)} dark />
+        <MetricCard icon={CircleDollarSign} label={t.paidRevenue} value={formatCurrency(summary.paidRevenue, locale)} />
+        <MetricCard icon={CheckCircle2} label={t.paidTransactions} value={formatNumber(summary.paidTransactions, locale)} />
+        <MetricCard icon={Clock3} label={t.waitingTransactions} value={formatNumber(summary.waitingTransactions, locale)} />
+        <MetricCard icon={XCircle} label={t.cancelledTransactions} value={formatNumber(summary.cancelledTransactions, locale)} />
+      </section>
+
+      <StatusStrip data={data?.statusSummary ?? []} locale={locale} />
+
+      <section className="overflow-hidden rounded-[28px] border border-black/[0.07] bg-white shadow-[0_16px_50px_rgba(0,0,0,0.035)]">
+        <div className="flex flex-col gap-4 border-b border-black/[0.07] px-5 py-5 sm:px-6 lg:flex-row lg:items-center lg:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-extrabold text-black/45">
+              <ReceiptText size={16} />
+              {t.archive}
+            </div>
+            <h2 className="mt-1 text-2xl font-semibold tracking-[-0.035em] text-black">
+              {formatNumber(data?.pagination.total ?? 0, locale)} {t.result}
+            </h2>
+            <p className="mt-1 max-w-2xl text-sm leading-6 text-black/40">{t.archiveDesc}</p>
+          </div>
+
+          {data?.pagination.total ? (
+            <div className="rounded-2xl bg-[#f5f6f2] px-4 py-3 text-sm font-extrabold text-black/55">
+              {firstRecord}–{lastRecord} / {formatNumber(data.pagination.total, locale)}
+            </div>
+          ) : null}
+        </div>
+
+        {loading && !data ? (
+          <div className="flex min-h-[360px] flex-col items-center justify-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f5f6f2]">
+              <Loader2 className="h-5 w-5 animate-spin text-black/45" />
+            </div>
+            <p className="mt-4 text-sm font-extrabold text-black/40">{t.loading}</p>
+          </div>
+        ) : data?.transactions.length ? (
           <div className="divide-y divide-black/[0.06]">
-            {filtered.map(
-              (
-                order,
-                index,
-              ) => {
-                const orderId =
-                  (
-                    readField(
-                      order,
-                      [
-                        "id",
-                      ],
-                    ) ??
-                    index
-                  ) as
-                    | string
-                    | number;
+            {data.transactions.map((tx) => (
+              <TransactionRow
+                key={tx.id}
+                transaction={tx}
+                locale={locale}
+                expanded={expandedId === tx.id}
+                onToggle={() => setExpandedId((current) => current === tx.id ? null : tx.id)}
+              />
+            ))}
+          </div>
+        ) : (
+          <div className="flex min-h-[300px] flex-col items-center justify-center px-6 text-center">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#f5f6f2] text-black/25">
+              <ReceiptText size={19} />
+            </div>
+            <p className="mt-4 max-w-sm text-sm font-bold text-black/35">{t.noTransactions}</p>
+          </div>
+        )}
 
-                const isExpanded =
-                  expandedId ===
-                  orderId;
-
-                const status =
-                  getStatus(
-                    order,
-                  );
-
-                const paymentStatus =
-                  getPaymentStatus(
-                    order,
-                  );
-
-                const paymentMethod =
-                  getPaymentMethod(
-                    order,
-                  );
-
-                const branchName =
-                  getBranchName(
-                    order,
-                  ) ||
-                  t.mainOutlet;
-
-                const tableName =
-                  getTableName(
-                    order,
-                    t.unknownTable,
-                  );
-
-                const total =
-                  getTotal(
-                    order,
-                  );
-
-                const items =
-                  Array.isArray(
-                    readField(
-                      order,
-                      [
-                        "items",
-                      ],
-                    ),
-                  )
-                    ? (
-                        readField(
-                          order,
-                          [
-                            "items",
-                          ],
-                        ) as unknown[]
-                      )
-                    : [];
-
-                return (
-                  <motion.article
-                    key={
-                      String(
-                        orderId,
-                      )
-                    }
-                    initial={{
-                      opacity:
-                        0,
-                    }}
-                    animate={{
-                      opacity:
-                        1,
-                    }}
-                    transition={{
-                      delay:
-                        Math.min(
-                          index *
-                            0.01,
-                          0.12,
-                        ),
-                    }}
-                    className={[
-                      "transition",
-                      isExpanded
-                        ? "bg-[#fafaf8]"
-                        : "bg-white hover:bg-[#fcfcfa]",
-                    ].join(
-                      " ",
-                    )}
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedId(
-                          isExpanded
-                            ? null
-                            : orderId,
-                        )
-                      }
-                      className="grid w-full gap-4 px-5 py-5 text-left sm:px-6 xl:grid-cols-[minmax(180px,1.3fr)_minmax(120px,0.8fr)_minmax(110px,0.7fr)_minmax(130px,0.8fr)_minmax(150px,0.9fr)_auto] xl:items-center"
-                    >
-                      {/* ORDER */}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-black text-white">
-                            <Hash
-                              size={
-                                13
-                              }
-                            />
-                          </span>
-
-                          <div className="min-w-0">
-                            <p className="truncate text-sm font-extrabold text-black">
-                              {
-                                getOrderCode(
-                                  order,
-                                )
-                              }
-                            </p>
-
-                            <p className="mt-0.5 truncate text-[10px] text-black/30">
-                              {
-                                getCustomerName(
-                                  order,
-                                  t.generalCustomer,
-                                )
-                              }
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* OUTLET / TABLE */}
-                      <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-black/45">
-                        <Store
-                          size={
-                            13
-                          }
-                          className="shrink-0 text-black/25"
-                        />
-
-                        <span className="truncate">
-                          {
-                            branchName
-                          }
-                        </span>
-                      </div>
-
-                      <div className="flex min-w-0 items-center gap-2 text-xs font-bold text-black/45">
-                        <Table2
-                          size={
-                            13
-                          }
-                          className="shrink-0 text-black/25"
-                        />
-
-                        <span className="truncate">
-                          {
-                            tableName
-                          }
-                        </span>
-                      </div>
-
-                      {/* BADGES */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <StatusBadge
-                          status={
-                            status
-                          }
-                          locale={
-                            locale
-                          }
-                        />
-
-                        <PaymentBadge
-                          status={
-                            paymentStatus
-                          }
-                          method={
-                            paymentMethod
-                          }
-                          locale={
-                            locale
-                          }
-                        />
-                      </div>
-
-                      {/* DATE */}
-                      <div className="flex items-center gap-2 text-xs text-black/35">
-                        <Clock3
-                          size={
-                            13
-                          }
-                          className="shrink-0"
-                        />
-
-                        <span>
-                          {
-                            formatDateTime(
-                              getCreatedAt(
-                                order,
-                              ),
-                              locale,
-                            )
-                          }
-                        </span>
-                      </div>
-
-                      {/* TOTAL */}
-                      <div className="flex items-center justify-between gap-4 xl:justify-end">
-                        <p className="whitespace-nowrap text-sm font-extrabold text-black">
-                          {
-                            money(
-                              total,
-                              locale,
-                            )
-                          }
-                        </p>
-
-                        <motion.span
-                          animate={{
-                            rotate:
-                              isExpanded
-                                ? 180
-                                : 0,
-                          }}
-                          transition={{
-                            duration:
-                              0.18,
-                          }}
-                          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white text-black/35"
-                          aria-label={
-                            isExpanded
-                              ? t.closeDetail
-                              : t.openDetail
-                          }
-                        >
-                          <ChevronDown
-                            size={
-                              14
-                            }
-                          />
-                        </motion.span>
-                      </div>
-                    </button>
-
-                    <AnimatePresence
-                      initial={
-                        false
-                      }
-                    >
-                      {isExpanded && (
-                        <motion.div
-                          initial={{
-                            height:
-                              0,
-                            opacity:
-                              0,
-                          }}
-                          animate={{
-                            height:
-                              "auto",
-                            opacity:
-                              1,
-                          }}
-                          exit={{
-                            height:
-                              0,
-                            opacity:
-                              0,
-                          }}
-                          transition={{
-                            height: {
-                              duration:
-                                0.22,
-                            },
-                            opacity: {
-                              duration:
-                                0.15,
-                            },
-                          }}
-                          className="overflow-hidden"
-                        >
-                          <div className="border-t border-black/[0.07] px-5 pb-5 pt-4 sm:px-6">
-                            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-                              {/* ITEMS */}
-                              <div className="rounded-[20px] border border-black/[0.07] bg-white">
-                                <div className="flex items-center justify-between border-b border-black/[0.06] px-4 py-3.5">
-                                  <div className="flex items-center gap-2">
-                                    <Package
-                                      size={
-                                        14
-                                      }
-                                      className="text-black/35"
-                                    />
-
-                                    <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-black/40">
-                                      {
-                                        t.detail
-                                      }
-                                    </p>
-                                  </div>
-
-                                  <span className="text-[10px] font-bold text-black/30">
-                                    {
-                                      number(
-                                        items.length,
-                                        locale,
-                                      )
-                                    }{" "}
-                                    {
-                                      t.item
-                                    }
-                                  </span>
-                                </div>
-
-                                {items.length ? (
-                                  <div className="divide-y divide-black/[0.05]">
-                                    {items.map(
-                                      (
-                                        item,
-                                        itemIndex,
-                                      ) => {
-                                        const productId =
-                                          readField(
-                                            item,
-                                            [
-                                              "product_id",
-                                              "productId",
-                                              "menuItemId",
-                                              "menu_item_id",
-                                            ],
-                                          );
-
-                                        const product =
-                                          (
-                                            menuItems ??
-                                            []
-                                          ).find(
-                                            (
-                                              menuItem,
-                                            ) =>
-                                              String(
-                                                readField(
-                                                  menuItem as unknown as AnyRecord,
-                                                  [
-                                                    "id",
-                                                  ],
-                                                ) ??
-                                                  "",
-                                              ) ===
-                                              String(
-                                                productId ??
-                                                  "",
-                                              ),
-                                          );
-
-                                        const productName =
-                                          String(
-                                            readField(
-                                              product,
-                                              [
-                                                "name",
-                                              ],
-                                            ) ??
-                                              readField(
-                                                item,
-                                                [
-                                                  "name",
-                                                  "product_name",
-                                                  "productName",
-                                                ],
-                                              ) ??
-                                              `${t.item} #${productId ?? itemIndex + 1}`,
-                                          );
-
-                                        const quantity =
-                                          Number(
-                                            readField(
-                                              item,
-                                              [
-                                                "quantity",
-                                                "qty",
-                                              ],
-                                            ) ??
-                                              1,
-                                          );
-
-                                        const price =
-                                          Number(
-                                            readField(
-                                              item,
-                                              [
-                                                "price",
-                                                "unitPrice",
-                                                "unit_price",
-                                              ],
-                                            ) ??
-                                              0,
-                                          );
-
-                                        const safeQty =
-                                          Number.isFinite(
-                                            quantity,
-                                          )
-                                            ? quantity
-                                            : 1;
-
-                                        const safePrice =
-                                          Number.isFinite(
-                                            price,
-                                          )
-                                            ? price
-                                            : 0;
-
-                                        return (
-                                          <div
-                                            key={
-                                              itemIndex
-                                            }
-                                            className="grid gap-3 px-4 py-3.5 sm:grid-cols-[1fr_auto_auto] sm:items-center"
-                                          >
-                                            <p className="min-w-0 truncate text-xs font-extrabold text-black/70">
-                                              {
-                                                productName
-                                              }
-                                            </p>
-
-                                            <span className="w-fit rounded-lg bg-[#f3f3ef] px-2 py-1 text-[10px] font-extrabold text-black/45">
-                                              x
-                                              {
-                                                number(
-                                                  safeQty,
-                                                  locale,
-                                                )
-                                              }
-                                            </span>
-
-                                            <p className="text-xs font-extrabold text-black">
-                                              {
-                                                money(
-                                                  safePrice *
-                                                    safeQty,
-                                                  locale,
-                                                )
-                                              }
-                                            </p>
-                                          </div>
-                                        );
-                                      },
-                                    )}
-                                  </div>
-                                ) : (
-                                  <div className="px-4 py-8 text-center text-xs text-black/30">
-                                    -
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* TOTAL BOX */}
-                              <aside className="rounded-[20px] bg-black p-5 text-white">
-                                <p className="text-[9px] font-extrabold uppercase tracking-[0.16em] text-white/35">
-                                  {
-                                    t.totalOrder
-                                  }
-                                </p>
-
-                                <p className="mt-2 break-words text-2xl font-semibold tracking-[-0.045em]">
-                                  {
-                                    money(
-                                      total,
-                                      locale,
-                                    )
-                                  }
-                                </p>
-
-                                <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
-                                  <DetailLine
-                                    icon={
-                                      Store
-                                    }
-                                    label={
-                                      t.outlet
-                                    }
-                                    value={
-                                      branchName
-                                    }
-                                  />
-
-                                  <DetailLine
-                                    icon={
-                                      Table2
-                                    }
-                                    label={
-                                      t.table
-                                    }
-                                    value={
-                                      tableName
-                                    }
-                                  />
-
-                                  <DetailLine
-                                    icon={
-                                      CreditCard
-                                    }
-                                    label={
-                                      t.payment
-                                    }
-                                    value={
-                                      paymentMethod ===
-                                      "qris"
-                                        ? t.paymentQris
-                                        : paymentMethod ===
-                                          "cash"
-                                          ? t.paymentCash
-                                          : paymentMethod ||
-                                            t.otherPayment
-                                    }
-                                  />
-
-                                  <DetailLine
-                                    icon={
-                                      CalendarDays
-                                    }
-                                    label={
-                                      t.date
-                                    }
-                                    value={
-                                      formatDateTime(
-                                        getCreatedAt(
-                                          order,
-                                        ),
-                                        locale,
-                                      )
-                                    }
-                                  />
-                                </div>
-                              </aside>
-                            </div>
-                          </div>
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </motion.article>
-                );
-              },
-            )}
+        {data && data.pagination.totalPages > 1 && (
+          <div className="flex flex-col gap-3 border-t border-black/[0.07] px-5 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <p className="text-sm font-bold text-black/35">
+              {t.page} {data.pagination.page} {t.of} {data.pagination.totalPages}
+            </p>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPage((value) => Math.max(1, value - 1))}
+                disabled={data.pagination.page <= 1 || loading}
+                className="inline-flex h-10 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-sm font-extrabold text-black/55 transition hover:text-black disabled:opacity-30"
+              >
+                <ChevronLeft size={15} /> {t.previous}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPage((value) => Math.min(data.pagination.totalPages, value + 1))}
+                disabled={data.pagination.page >= data.pagination.totalPages || loading}
+                className="inline-flex h-10 items-center gap-2 rounded-xl bg-black px-4 text-sm font-extrabold text-white transition hover:bg-[#262626] disabled:opacity-30"
+              >
+                {t.next} <ChevronRight size={15} />
+              </button>
+            </div>
           </div>
         )}
       </section>
@@ -2654,284 +1053,395 @@ export default function AdminLedgerPage() {
   );
 }
 
-function SummaryCard({
-  icon:
-    Icon,
+function ExportButton({
+  icon: Icon,
   label,
-  value,
-  dark = false,
+  loading,
+  disabled,
+  onClick,
 }: {
   icon: LucideIcon;
-  label:
-    string;
-  value:
-    string;
-  dark?: boolean;
+  label: string;
+  loading: boolean;
+  disabled: boolean;
+  onClick: () => void;
 }) {
   return (
-    <div
-      className={[
-        "rounded-[22px] border p-5",
-        dark
-          ? "border-black bg-black text-white"
-          : "border-black/[0.08] bg-white text-black",
-      ].join(
-        " ",
-      )}
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex h-11 items-center justify-center gap-2 rounded-xl bg-black px-3 text-xs font-extrabold text-white transition hover:bg-[#252525] disabled:cursor-not-allowed disabled:opacity-30"
     >
-      <div
-        className={[
-          "flex h-9 w-9 items-center justify-center rounded-xl",
-          dark
-            ? "bg-white/10 text-white/70"
-            : "bg-[#f3f3ef] text-black/40",
-        ].join(
-          " ",
-        )}
-      >
-        <Icon
-          size={
-            15
-          }
-        />
-      </div>
-
-      <p
-        className={[
-          "mt-6 text-[9px] font-extrabold uppercase tracking-[0.15em]",
-          dark
-            ? "text-white/35"
-            : "text-black/30",
-        ].join(
-          " ",
-        )}
-      >
-        {
-          label
-        }
-      </p>
-
-      <p className="mt-1 truncate text-xl font-semibold tracking-[-0.04em] sm:text-2xl">
-        {
-          value
-        }
-      </p>
-    </div>
+      {loading ? <Loader2 size={14} className="animate-spin" /> : <Icon size={14} />}
+      {label}
+    </button>
   );
 }
 
-function SelectField({
-  icon:
-    Icon,
+function FilterSelect({
   label,
   value,
   onChange,
+  icon: Icon,
   children,
 }: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
   icon: LucideIcon;
-  label:
-    string;
-  value:
-    string;
-  onChange:
-    (
-      value:
-        string,
-    ) => void;
-  children:
-    React.ReactNode;
+  children: React.ReactNode;
 }) {
   return (
     <label className="block">
-      <span className="mb-2 flex items-center gap-1.5 text-[9px] font-extrabold uppercase tracking-[0.15em] text-black/30">
-        <Icon
-          size={
-            11
-          }
-        />
-
-        {
-          label
-        }
+      <span className="mb-2 flex items-center gap-2 text-xs font-extrabold text-black/35">
+        <Icon size={13} /> {label}
       </span>
-
       <span className="relative block">
         <select
-          value={
-            value
-          }
-          onChange={(
-            event,
-          ) =>
-            onChange(
-              event.target.value,
-            )
-          }
-          className="h-11 w-full appearance-none rounded-xl border border-black/[0.08] bg-[#fafaf8] px-3 pr-9 text-xs font-extrabold text-black/60 outline-none transition focus:border-black/20 focus:bg-white"
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          className="h-12 w-full appearance-none rounded-2xl border border-black/[0.08] bg-[#fafaf8] px-4 pr-10 text-sm font-extrabold text-black/65 outline-none transition focus:border-black/20 focus:bg-white"
         >
-          {
-            children
-          }
+          {children}
         </select>
-
-        <ChevronDown
-          size={
-            14
-          }
-          className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-black/25"
-        />
+        <ChevronDown className="pointer-events-none absolute right-4 top-1/2 -translate-y-1/2 text-black/25" size={15} />
       </span>
     </label>
   );
 }
 
-function StatusBadge({
-  status,
-  locale,
-}: {
-  status:
-    string;
-  locale:
-    Locale;
-}) {
-  const statusClass =
-    status ===
-    "completed"
-      ? "border-black/10 bg-black text-white"
-      : status ===
-        "cancelled"
-        ? "border-red-200 bg-red-50 text-red-600"
-        : status ===
-          "ready"
-          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-          : status ===
-            "preparing"
-            ? "border-violet-200 bg-violet-50 text-violet-700"
-            : status ===
-              "confirmed"
-              ? "border-blue-200 bg-blue-50 text-blue-700"
-              : status ===
-                "pending"
-                ? "border-amber-200 bg-amber-50 text-amber-700"
-                : "border-black/[0.08] bg-white text-black/45";
-
+function DateInput({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <span
-      className={[
-        "inline-flex rounded-full border px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.06em]",
-        statusClass,
-      ].join(
-        " ",
-      )}
-    >
-      {
-        getStatusLabel(
-          status,
-          locale,
-        )
-      }
-    </span>
-  );
-}
-
-function PaymentBadge({
-  status,
-  method,
-  locale,
-}: {
-  status:
-    "paid" |
-    "waiting" |
-    "expired" |
-    "other";
-  method:
-    string;
-  locale:
-    Locale;
-}) {
-  const t =
-    copy[locale];
-
-  const statusLabel =
-    status ===
-    "paid"
-      ? t.paid
-      : status ===
-        "waiting"
-        ? t.waiting
-        : status ===
-          "expired"
-          ? t.expired
-          : t.otherPayment;
-
-  const methodLabel =
-    method ===
-    "qris"
-      ? t.paymentQris
-      : method ===
-        "cash"
-        ? t.paymentCash
-        : method;
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[9px] font-extrabold text-black/45">
-      <CreditCard
-        size={
-          10
-        }
+    <label className="block">
+      <span className="mb-2 flex items-center gap-2 text-xs font-extrabold text-black/35">
+        <CalendarDays size={13} /> {label}
+      </span>
+      <input
+        type="date"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        className="h-12 w-full rounded-2xl border border-black/[0.08] bg-[#fafaf8] px-4 text-sm font-extrabold text-black/65 outline-none transition focus:border-black/20 focus:bg-white"
       />
+    </label>
+  );
+}
 
-      {
-        statusLabel
-      }
+function MetricCard({ icon: Icon, label, value, dark = false }: { icon: LucideIcon; label: string; value: string; dark?: boolean }) {
+  return (
+    <div className={[
+      "rounded-[24px] border p-5",
+      dark ? "border-black bg-black text-white" : "border-black/[0.07] bg-white text-black",
+    ].join(" ")}>
+      <div className={[
+        "flex h-10 w-10 items-center justify-center rounded-xl",
+        dark ? "bg-white/10 text-white/70" : "bg-[#f4f5f1] text-black/45",
+      ].join(" ")}>
+        <Icon size={17} />
+      </div>
+      <p className={[
+        "mt-5 text-xs font-bold",
+        dark ? "text-white/40" : "text-black/35",
+      ].join(" ")}>{label}</p>
+      <p className="mt-1 break-words text-xl font-semibold tracking-[-0.035em] sm:text-2xl">{value}</p>
+    </div>
+  );
+}
 
-      {methodLabel && (
-        <span className="text-black/25">
-          ·{" "}
-          {
-            methodLabel
-          }
-        </span>
-      )}
+function StatusStrip({ data, locale }: { data: Array<{ status: string; count: number }>; locale: Locale }) {
+  if (!data.length) return null;
+  const total = Math.max(1, data.reduce((sum, item) => sum + item.count, 0));
+
+  return (
+    <section className="rounded-[24px] border border-black/[0.07] bg-white p-5">
+      <div className="flex flex-wrap gap-3">
+        {ORDER_STATUSES.map((status) => {
+          const count = data.find((item) => item.status === status)?.count ?? 0;
+          const percentage = (count / total) * 100;
+          return (
+            <div key={status} className="min-w-[150px] flex-1 rounded-2xl bg-[#f8f8f5] px-4 py-3">
+              <div className="flex items-center justify-between gap-3">
+                <StatusBadge status={status} locale={locale} />
+                <span className="text-sm font-extrabold text-black">{formatNumber(count, locale)}</span>
+              </div>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-black/[0.06]">
+                <div className="h-full rounded-full bg-black" style={{ width: `${Math.max(count ? 3 : 0, Math.min(100, percentage))}%` }} />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function TransactionRow({ transaction: tx, locale, expanded, onToggle }: { transaction: LedgerTransaction; locale: Locale; expanded: boolean; onToggle: () => void }) {
+  const t = copy[locale];
+  const customer = tx.customerName || t.generalCustomer;
+  const branchName = tx.branchName || t.mainBranch;
+  const table = tx.tableName || tx.manualTableInfo || t.noTable;
+
+  return (
+    <article className={expanded ? "bg-[#fafaf8]" : "bg-white transition hover:bg-[#fcfcfa]"}>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="grid w-full gap-4 px-5 py-5 text-left sm:px-6 xl:grid-cols-[minmax(180px,1.2fr)_minmax(160px,1fr)_minmax(170px,1fr)_minmax(190px,1.1fr)_minmax(150px,0.9fr)_auto] xl:items-center"
+      >
+        <div className="min-w-0">
+          <div className="flex items-center gap-3">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-black text-white">
+              <Hash size={14} />
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-[15px] font-extrabold text-black">{tx.orderCode}</p>
+              <p className="mt-0.5 truncate text-xs text-black/35">{customer}</p>
+            </div>
+          </div>
+        </div>
+
+        <div className="min-w-0">
+          <p className="truncate text-sm font-extrabold text-black/65">{branchName}</p>
+          <p className="mt-1 flex items-center gap-1.5 truncate text-xs font-bold text-black/35">
+            <Table2 size={12} /> {table} · {tx.orderType === "takeaway" ? t.takeaway : t.dineIn}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <StatusBadge status={tx.status} locale={locale} />
+          <PaymentBadge status={tx.paymentStatusLabel} method={tx.paymentMethod} locale={locale} />
+        </div>
+
+        <div>
+          <p className="text-sm font-bold text-black/55">{formatDateTime(tx.createdAt, locale)}</p>
+          <p className="mt-1 text-xs font-bold text-black/30">{tx.isCashouted ? t.cashouted : t.notCashouted}</p>
+        </div>
+
+        <p className="text-base font-extrabold text-black xl:text-right">{formatCurrency(tx.total, locale)}</p>
+
+        <motion.span
+          animate={{ rotate: expanded ? 180 : 0 }}
+          className="flex h-9 w-9 items-center justify-center rounded-full border border-black/[0.08] bg-white text-black/35"
+        >
+          <ChevronDown size={15} />
+        </motion.span>
+      </button>
+
+      <AnimatePresence initial={false}>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: "auto", opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ height: { duration: 0.22 }, opacity: { duration: 0.15 } }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-black/[0.07] px-5 pb-6 pt-5 sm:px-6">
+              <div className="grid gap-5 2xl:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.65fr)]">
+                <div className="space-y-5">
+                  <DetailCard title={t.items} icon={Package}>
+                    {tx.items.length ? (
+                      <div className="divide-y divide-black/[0.055]">
+                        {tx.items.map((item) => (
+                          <div key={item.id} className="px-4 py-4">
+                            <div className="flex items-start justify-between gap-4">
+                              <div className="min-w-0">
+                                <p className="text-sm font-extrabold text-black">{item.name}</p>
+                                <p className="mt-1 text-xs font-bold text-black/35">
+                                  {t.qty} {item.quantity} × {formatCurrency(item.price, locale)}
+                                </p>
+                                {item.addons?.length ? (
+                                  <div className="mt-2 flex flex-wrap gap-1.5">
+                                    {item.addons.map((addon, index) => (
+                                      <span key={`${addon.name}-${index}`} className="rounded-lg bg-[#f2f3ef] px-2.5 py-1 text-xs font-bold text-black/50">
+                                        + {addon.name}{addon.price ? ` · ${formatCurrency(addon.price, locale)}` : ""}
+                                      </span>
+                                    ))}
+                                  </div>
+                                ) : null}
+                              </div>
+                              <p className="whitespace-nowrap text-sm font-extrabold text-black">
+                                {formatCurrency(item.price * item.quantity, locale)}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="px-4 py-8 text-center text-sm font-bold text-black/30">-</div>
+                    )}
+                  </DetailCard>
+
+                  <div className="grid gap-5 lg:grid-cols-2">
+                    <DetailCard title={t.customerInfo} icon={UserRound}>
+                      <InfoRows rows={[
+                        ["Nama", customer],
+                        ["Email", tx.customerEmail || "-"],
+                        ["Telepon", tx.customerPhone || "-"],
+                      ]} />
+                    </DetailCard>
+
+                    <DetailCard title={t.orderInfo} icon={Store}>
+                      <InfoRows rows={[
+                        [t.branch, branchName],
+                        ["Meja", table],
+                        ["Tipe", tx.orderType === "takeaway" ? t.takeaway : t.dineIn],
+                        [t.cashout, tx.isCashouted ? t.cashouted : t.notCashouted],
+                        ["Cashout ID", tx.cashoutId ? String(tx.cashoutId) : "-"],
+                        ["Waktu cashout", formatDateTime(tx.timeCashout, locale)],
+                      ]} />
+                    </DetailCard>
+                  </div>
+
+                  <DetailCard title={t.timeline} icon={Clock3}>
+                    <Timeline transaction={tx} locale={locale} />
+                  </DetailCard>
+                </div>
+
+                <div className="space-y-5">
+                  <div className="rounded-[24px] bg-black p-5 text-white">
+                    <div className="flex items-center gap-2 text-sm font-extrabold text-white/55">
+                      <CircleDollarSign size={16} /> {t.financial}
+                    </div>
+                    <p className="mt-3 text-3xl font-semibold tracking-[-0.045em]">{formatCurrency(tx.total, locale)}</p>
+                    <div className="mt-6 space-y-3 border-t border-white/10 pt-5">
+                      <DarkValue label={t.orderValue} value={formatCurrency(tx.totalPrice, locale)} />
+                      <DarkValue label={t.discount} value={`-${formatCurrency(tx.discount, locale)}`} />
+                      <DarkValue label={t.pointsDiscount} value={`-${formatCurrency(tx.pointsDiscount, locale)}`} />
+                      <DarkValue label={t.tax} value={formatCurrency(tx.tax, locale)} />
+                      <DarkValue label={t.service} value={formatCurrency(tx.service, locale)} />
+                      <div className="border-t border-white/10 pt-3">
+                        <DarkValue label={t.finalTotal} value={formatCurrency(tx.total, locale)} strong />
+                      </div>
+                    </div>
+                  </div>
+
+                  <DetailCard title={t.paymentInfo} icon={CreditCard}>
+                    <InfoRows rows={[
+                      [t.paymentStatus, paymentLabel(tx.paymentStatusLabel, locale)],
+                      [t.paymentMethod, tx.paymentMethod === "cash" ? t.cash : tx.paymentMethod === "qris" ? t.qris : tx.paymentMethod || t.other],
+                      ["Paid at", formatDateTime(tx.paymentPaidAt, locale)],
+                      [t.cashReceived, formatCurrency(tx.cashReceived, locale)],
+                      [t.cashChange, formatCurrency(tx.cashChange, locale)],
+                      [t.transactionId, tx.transactionId || "-"],
+                      [t.issuer, tx.issuer || "-"],
+                    ]} />
+                  </DetailCard>
+
+                  {(tx.cancelReason || tx.adminNotes) && (
+                    <DetailCard title={t.adminNotes} icon={FileText}>
+                      <InfoRows rows={[
+                        [t.cancelReason, tx.cancelReason || "-"],
+                        [t.adminNotes, tx.adminNotes || "-"],
+                      ]} />
+                    </DetailCard>
+                  )}
+                </div>
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </article>
+  );
+}
+
+function StatusBadge({ status, locale }: { status: string; locale: Locale }) {
+  const classes =
+    status === "completed"
+      ? "border-black bg-black text-white"
+      : status === "cancelled"
+        ? "border-red-200 bg-red-50 text-red-600"
+        : status === "ready"
+          ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : status === "preparing"
+            ? "border-violet-200 bg-violet-50 text-violet-700"
+            : status === "confirmed"
+              ? "border-blue-200 bg-blue-50 text-blue-700"
+              : "border-amber-200 bg-amber-50 text-amber-700";
+
+  return (
+    <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-extrabold ${classes}`}>
+      {statusLabel(status, locale)}
     </span>
   );
 }
 
-function DetailLine({
-  icon:
-    Icon,
-  label,
-  value,
-}: {
-  icon: LucideIcon;
-  label:
-    string;
-  value:
-    string;
-}) {
+function PaymentBadge({ status, method, locale }: { status: LedgerTransaction["paymentStatusLabel"]; method: string | null; locale: Locale }) {
+  const t = copy[locale];
+  const methodLabel = method === "cash" ? t.cash : method === "qris" ? t.qris : method || "";
+
   return (
-    <div className="flex items-start gap-3">
-      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-white/10 text-white/50">
-        <Icon
-          size={
-            12
-          }
-        />
-      </div>
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-xs font-extrabold text-black/50">
+      <CreditCard size={11} /> {paymentLabel(status, locale)}{methodLabel ? <span className="text-black/25">· {methodLabel}</span> : null}
+    </span>
+  );
+}
 
-      <div className="min-w-0">
-        <p className="text-[9px] font-bold uppercase tracking-[0.1em] text-white/30">
-          {
-            label
-          }
-        </p>
-
-        <p className="mt-0.5 break-words text-[11px] font-extrabold text-white/75">
-          {
-            value
-          }
-        </p>
+function DetailCard({ title, icon: Icon, children }: { title: string; icon: LucideIcon; children: React.ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-[22px] border border-black/[0.07] bg-white">
+      <div className="flex items-center gap-2 border-b border-black/[0.06] px-4 py-3.5">
+        <Icon size={15} className="text-black/35" />
+        <h3 className="text-sm font-extrabold text-black/60">{title}</h3>
       </div>
+      {children}
+    </section>
+  );
+}
+
+function InfoRows({ rows }: { rows: Array<[string, string]> }) {
+  return (
+    <div className="divide-y divide-black/[0.055] px-4">
+      {rows.map(([label, value]) => (
+        <div key={`${label}-${value}`} className="grid grid-cols-[130px_minmax(0,1fr)] gap-4 py-3 text-sm">
+          <span className="font-bold text-black/35">{label}</span>
+          <span className="break-words text-right font-extrabold text-black/65">{value}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function DarkValue({ label, value, strong = false }: { label: string; value: string; strong?: boolean }) {
+  return (
+    <div className="flex items-center justify-between gap-4">
+      <span className={strong ? "text-sm font-extrabold text-white" : "text-sm font-bold text-white/45"}>{label}</span>
+      <span className={strong ? "text-base font-extrabold text-white" : "text-sm font-extrabold text-white/80"}>{value}</span>
+    </div>
+  );
+}
+
+function Timeline({ transaction: tx, locale }: { transaction: LedgerTransaction; locale: Locale }) {
+  const t = copy[locale];
+  const events = [
+    { label: t.created, value: tx.createdAt, icon: ReceiptText },
+    { label: t.confirmed, value: tx.confirmedAt, icon: CheckCircle2 },
+    { label: t.preparing, value: tx.preparingAt, icon: Clock3 },
+    { label: t.ready, value: tx.readyAt, icon: Package },
+    tx.status === "cancelled"
+      ? { label: t.cancelled, value: tx.cancelledAt, icon: XCircle }
+      : { label: t.completed, value: tx.completedAt, icon: CheckCircle2 },
+  ].filter((event) => event.value);
+
+  if (!events.length) return <div className="px-4 py-8 text-center text-sm font-bold text-black/30">-</div>;
+
+  return (
+    <div className="grid gap-3 p-4 md:grid-cols-2 xl:grid-cols-3">
+      {events.map((event) => {
+        const Icon = event.icon;
+        return (
+          <div key={`${event.label}-${event.value}`} className="flex items-start gap-3 rounded-2xl bg-[#f8f8f5] p-3.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white text-black/45 shadow-sm">
+              <Icon size={15} />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-black/35">{event.label}</p>
+              <p className="mt-1 text-sm font-extrabold text-black/65">{formatDateTime(event.value, locale)}</p>
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

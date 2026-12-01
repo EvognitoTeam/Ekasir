@@ -15,7 +15,7 @@ const SECRET_KEY = new TextEncoder().encode(
 // Helper verifikasi otentikasi Superadmin
 async function verifySuperadmin() {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
+  const token = cookieStore.get('kaloopos')?.value;
   
   if (!token) return false;
   

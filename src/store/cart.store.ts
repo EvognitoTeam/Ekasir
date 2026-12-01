@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { CartItem, MenuItem } from '../types/menu';
+import { calculatePromotionDiscount } from '@/lib/promotions/engine';
 
 export interface CouponData {
   id: string | number;
@@ -21,6 +22,21 @@ export interface CouponData {
   min_purchase?: number;
   is_auto_apply?: boolean | number;
   applicable_items?: any; // Bisa string JSON atau Array
+  promo_type?: string | null;
+  promo_application?: string | null;
+  min_total_items?: number | string | null;
+  target_product_ids?: any;
+  target_category_ids?: any;
+  excluded_product_ids?: any;
+  excluded_category_ids?: any;
+  target_variant_ids?: any;
+  required_items?: any;
+  reward_items?: any;
+  qty_per_deal?: number | string | null;
+  promo_unit_price?: number | string | null;
+  repeatable?: boolean | number | string | null;
+  active_days?: any;
+  is_active?: boolean | number | string | null;
 }
 
 export interface CartCalculation {
@@ -150,102 +166,66 @@ export const useCartStore = create<CartState>()(
         return currentCart.reduce((acc, item) => acc + item.quantity, 0);
       },
 
-      // 🟢 1. KALKULASI DISKON SEKARANG MENDUKUNG FORMAT API ASLI
+      // Kalkulasi diskon memakai promotion engine yang sama dengan checkout server.
       calculateTotal: (slug, menuItems) => {
         const currentCart = get().cartsBySlug[slug] || [];
         const appliedCoupon = get().appliedCouponsBySlug[slug] || null;
-        
-        // A. Hitung Subtotal Harga Barang per Item
-        const cartWithPrices = currentCart.map(cartItem => {
-          const product = menuItems.find(i => i.id === cartItem.menuItemId);
-          if (!product) return { ...cartItem, itemTotal: 0 };
-          
-          let itemPrice = Number(product.basePrice);
-          
+
+        const pricedLines = currentCart.map((cartItem) => {
+          const product = menuItems.find((item) => item.id === cartItem.menuItemId);
+          if (!product) {
+            return {
+              productId: Number(cartItem.menuItemId),
+              categoryId: null,
+              unitPrice: 0,
+              quantity: cartItem.quantity,
+            };
+          }
+
+          let unitPrice = Number(product.basePrice || 0);
+
           if (cartItem.options && product.meta) {
-            const sizeDef = product.meta.sizes?.find((s: any) => s.label === cartItem.options!.size);
-            if (sizeDef) itemPrice = Number(sizeDef.price);
+            const sizeDef = product.meta.sizes?.find(
+              (size: any) => size.label === cartItem.options?.size,
+            );
+            if (sizeDef) unitPrice = Number(sizeDef.price || unitPrice);
           }
 
           if (Array.isArray(cartItem.selectedAddOns) && product.categorizedAddons) {
             cartItem.selectedAddOns.forEach((id: any) => {
               product.categorizedAddons?.forEach((category: any) => {
-                const addonData = category.addons?.find((a: any) => Number(a.id) === Number(id));
-                if (addonData) {
-                  itemPrice += Number(addonData.price);
-                }
+                const addonData = category.addons?.find(
+                  (addon: any) => Number(addon.id) === Number(id),
+                );
+                if (addonData) unitPrice += Number(addonData.price || 0);
               });
             });
           }
-          
-          return { ...cartItem, itemTotal: itemPrice * cartItem.quantity };
+
+          return {
+            productId: Number(cartItem.menuItemId),
+            categoryId:
+              product.categoryId === null || product.categoryId === undefined
+                ? null
+                : Number(product.categoryId),
+            unitPrice: Math.max(0, unitPrice),
+            quantity: Math.max(0, Number(cartItem.quantity || 0)),
+            variantIds: Array.isArray(cartItem.selectedAddOns) ? cartItem.selectedAddOns.map(Number) : [],
+          };
         });
 
-        const subtotal = cartWithPrices.reduce((sum, item) => sum + item.itemTotal, 0);
-        let discountAmount = 0;
+        const subtotal = Math.floor(
+          pricedLines.reduce(
+            (sum, line) => sum + line.unitPrice * line.quantity,
+            0,
+          ),
+        );
 
-        // B. Eksekusi Pemotongan Kupon
-        if (appliedCoupon) {
-          const minPurchase = Number(appliedCoupon.min_purchase || 0);
+        const discountAmount = appliedCoupon
+          ? calculatePromotionDiscount(appliedCoupon, pricedLines).discountAmount
+          : 0;
 
-          if (subtotal >= minPurchase) {
-            // Amankan pembacaan JSON Array applicable_items dari MySQL
-            let applicableItemsArray: number[] = [];
-            if (typeof appliedCoupon.applicable_items === 'string') {
-              try {
-                applicableItemsArray = JSON.parse(appliedCoupon.applicable_items);
-              } catch (e) {}
-            } else if (Array.isArray(appliedCoupon.applicable_items)) {
-              applicableItemsArray = appliedCoupon.applicable_items.map(Number);
-            }
-
-            const hasSpecificItems = applicableItemsArray.length > 0;
-            
-            // Hitung subtotal HANYA dari produk yang masuk daftar applicable_items
-            const applicableSubtotal = hasSpecificItems 
-              ? cartWithPrices.reduce((sum, item) => {
-                  if (applicableItemsArray.includes(Number(item.menuItemId))) {
-                    return sum + item.itemTotal;
-                  }
-                  return sum;
-                }, 0)
-              : subtotal;
-
-            if (applicableSubtotal > 0) {
-              // Toleransi berbagai varian format API backend Anda
-              let rate = Number(appliedCoupon.discountRate || appliedCoupon.discount_rate || 0);
-              let capOrFixed = Number(appliedCoupon.discountPrice || appliedCoupon.discount_price || 0);
-
-              // Fallback proteksi jika format menggunakan type & value (format lama code kita)
-              if (appliedCoupon.type === 'percentage') {
-                rate = Number(appliedCoupon.value || 0);
-                capOrFixed = Number(appliedCoupon.max_discount || 0);
-              } else if (appliedCoupon.type === 'fixed') {
-                capOrFixed = Number(appliedCoupon.value || 0);
-              }
-
-              const hasRate = rate > 0;
-              const hasPriceCap = capOrFixed > 0;
-
-              if (hasRate && hasPriceCap) {
-                // Persentase dengan batas maksimal
-                const calculatedPercentage = applicableSubtotal * (rate / 100);
-                discountAmount = Math.min(calculatedPercentage, capOrFixed);
-              } else if (hasRate) {
-                // Persentase tanpa batas
-                discountAmount = applicableSubtotal * (rate / 100);
-              } else if (hasPriceCap) {
-                // Diskon Fix (Flat Amount)
-                discountAmount = Math.min(capOrFixed, applicableSubtotal);
-              }
-            }
-          }
-        }
-
-        // Bulatkan agar tidak ada nilai desimal bocor
-        discountAmount = Math.floor(discountAmount);
         const total = Math.max(0, subtotal - discountAmount);
-        
         return { subtotal, discountAmount, total };
       },
 

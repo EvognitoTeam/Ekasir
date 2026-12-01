@@ -16,7 +16,7 @@ async function getMitraId() {
   const cookieStore = await cookies();
 
   const token =
-    cookieStore.get('ekasir_session')?.value;
+    cookieStore.get('kaloopos')?.value;
 
   if (!token) {
     throw new Error('UNAUTHORIZED');

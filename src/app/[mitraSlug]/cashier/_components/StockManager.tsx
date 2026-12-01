@@ -102,17 +102,17 @@ export default function StockManager() {
   };
 
   return (
-    <div className="flex h-full flex-col overflow-hidden bg-[#f5f5f1]">
-      <header className="shrink-0 border-b border-black/[0.07] bg-white px-4 py-5 sm:px-6 lg:px-8">
+    <div className="cashier-page cashier-stock-page flex h-full flex-col overflow-hidden bg-[#f5f5f1]">
+      <header className="shrink-0 border-b border-black/[0.07] bg-white px-4 py-4 sm:px-5 lg:px-6">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
           <div>
-            <p className="text-[10px] font-black uppercase tracking-[.16em] text-black/25">
+            <p className="cashier-section-kicker text-[10px] font-black uppercase tracking-[.16em] text-black/25">
               Menu operation
             </p>
-            <h1 className="mt-2 text-[36px] font-black tracking-[-.055em]">
+            <h1 className="cashier-page-title mt-1 text-[22px] font-black tracking-[-.045em] sm:text-[24px]">
               Stok & Ketersediaan
             </h1>
-            <p className="mt-2 text-[13px] leading-6 text-black/40">
+            <p className="mt-2 text-[10px] leading-4 text-black/40">
               Ubah jumlah stok dan kontrol apakah produk bisa dijual dari kasir.
             </p>
           </div>
@@ -134,7 +134,7 @@ export default function StockManager() {
             onClick={() => setCategory('')}
             className={`h-10 shrink-0 rounded-xl px-4 text-[10px] font-black uppercase tracking-[.07em] ${
               category === ''
-                ? 'bg-black text-white'
+                ? 'bg-[#17231c] text-white'
                 : 'border border-black/[0.07] bg-white text-black/40'
             }`}
           >
@@ -148,7 +148,7 @@ export default function StockManager() {
               onClick={() => setCategory(String(item.id))}
               className={`h-10 shrink-0 rounded-xl px-4 text-[10px] font-black uppercase tracking-[.07em] ${
                 category === String(item.id)
-                  ? 'bg-black text-white'
+                  ? 'bg-[#17231c] text-white'
                   : 'border border-black/[0.07] bg-white text-black/40'
               }`}
             >
@@ -158,16 +158,16 @@ export default function StockManager() {
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5">
         {filtered.length === 0 ? (
           <div className="flex min-h-[420px] flex-col items-center justify-center text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-[22px] border border-dashed border-black/15 bg-white">
+            <div className="flex h-16 w-16 items-center justify-center rounded-[15px] border border-dashed border-black/15 bg-white">
               <Search className="h-6 w-6 text-black/20" />
             </div>
             <p className="mt-4 text-base font-black">Menu tidak ditemukan</p>
           </div>
         ) : (
-          <div className="overflow-hidden rounded-[22px] border border-black/[0.07] bg-white">
+          <div className="overflow-hidden rounded-[15px] border border-black/[0.07] bg-white">
             <div className="hidden grid-cols-[minmax(0,1fr)_140px_140px_156px] border-b border-black/[0.06] bg-[#11110f] px-5 py-3 text-[10px] font-black uppercase tracking-[.12em] text-white/55 md:grid">
               <span>Produk</span>
               <span>Harga</span>
@@ -293,7 +293,7 @@ export default function StockManager() {
                       }
                       className={`inline-flex h-10 w-[136px] items-center justify-between rounded-xl border px-3 transition ${
                         available
-                          ? 'border-black bg-black text-white'
+                          ? 'border-black bg-[#17231c] text-white'
                           : 'border-red-200 bg-red-50 text-red-700'
                       }`}
                     >

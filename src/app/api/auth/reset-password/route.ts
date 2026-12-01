@@ -494,7 +494,7 @@ export async function POST(
      * cookie POS lama, hapus juga di browser tersebut.
      */
     response.cookies.set(
-      'ekasir_session',
+      'kaloopos',
       '',
       {
         httpOnly: true,

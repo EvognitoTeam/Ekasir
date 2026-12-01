@@ -11,7 +11,7 @@ const SECRET_KEY = new TextEncoder().encode(
 
 async function verifySuperadmin() {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
+  const token = cookieStore.get('kaloopos')?.value;
   if (!token) return false;
   try {
     const { payload } = await jwtVerify(token, SECRET_KEY);

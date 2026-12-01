@@ -125,6 +125,10 @@ type PointSettingsRow = {
     string | number;
   points_require_paid_order: number;
   points_include_tax_service: number;
+  points_rounding_mode:
+    | 'floor'
+    | 'round'
+    | 'ceil';
   points_expiration_enabled: number;
   points_expiration_days:
     number | null;
@@ -483,7 +487,7 @@ Promise<AuthPayload | null> {
 
   const token =
     cookieStore.get(
-      'ekasir_session',
+      'kaloopos',
     )?.value;
 
   if (!token) {
@@ -593,6 +597,7 @@ async function loadPointSettings(
           points_redeem_rate,
           points_require_paid_order,
           points_include_tax_service,
+          points_rounding_mode,
           points_expiration_enabled,
           points_expiration_days,
           is_tax_included
@@ -958,24 +963,46 @@ function calculateEarnedPoints({
       Math.max(
         1,
         normalizeInteger(
-          settings.points_redeem_rate,
+          settings.points_earn_rate,
         ),
       );
 
-    const rewardRupiah =
-      Math.floor(
+    const rawPoints =
+      (
         eligibleAmount *
-          (
-            percentage /
-            100
-          ),
-      );
+        (
+          percentage /
+          100
+        )
+      ) /
+      pointValue;
 
-    points =
-      Math.floor(
-        rewardRupiah /
-          pointValue,
-      );
+    const roundingMode =
+      settings.points_rounding_mode ??
+      'floor';
+
+    if (
+      roundingMode ===
+      'ceil'
+    ) {
+      points =
+        Math.ceil(
+          rawPoints,
+        );
+    } else if (
+      roundingMode ===
+      'round'
+    ) {
+      points =
+        Math.round(
+          rawPoints,
+        );
+    } else {
+      points =
+        Math.floor(
+          rawPoints,
+        );
+    }
 
     snapshotRate =
       percentage;
@@ -1639,6 +1666,10 @@ export async function GET(
             orders.manual_table_info,
           manualTableInfo:
             orders.manual_table_info,
+          total_person:
+            orders.total_person,
+          totalPerson:
+            orders.total_person,
           tax:
             orders.tax,
           service:
@@ -2032,6 +2063,15 @@ export async function PUT(
       return jsonError(
         400,
         'Status pesanan tidak valid.',
+      );
+    }
+
+
+    if (requestedStatus === 'ready') {
+      return jsonError(
+        409,
+        'Status Ready ditentukan oleh Kitchen setelah seluruh item pesanan selesai.',
+        'READY_REQUIRES_KITCHEN_CHECKLIST',
       );
     }
 

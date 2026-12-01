@@ -31,8 +31,6 @@ import {
   CalendarDays,
   ChevronDown,
   CircleDollarSign,
-  Clock3,
-  CreditCard,
   Loader2,
   Package,
   ReceiptText,
@@ -51,6 +49,8 @@ import type {
 import {
   useLanguageStore,
 } from "@/store/language.store";
+
+import SalesHistorySection from "./SalesHistorySection";
 
 type Locale = "id" | "en";
 type Granularity = "year" | "month" | "day";
@@ -248,20 +248,6 @@ function formatCompact(value: number, locale: Locale) {
     notation: "compact",
     maximumFractionDigits: 1,
   }).format(value);
-}
-
-function formatDate(value: string | null | undefined, locale: Locale) {
-  if (!value) return "-";
-
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "-";
-
-  return new Intl.DateTimeFormat(locale === "id" ? "id-ID" : "en-US", {
-    day: "2-digit",
-    month: "short",
-    hour: "2-digit",
-    minute: "2-digit",
-  }).format(date);
 }
 
 function formatTrendLabel(
@@ -1016,133 +1002,7 @@ export default function AdminSalesPage() {
         )}
       </section>
 
-      {/* RECENT */}
-      <section className="overflow-hidden rounded-[26px] border border-black/[0.08] bg-white">
-        <div className="flex items-start justify-between border-b border-black/[0.08] px-5 py-5 sm:px-6">
-          <div>
-            <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-              {t.activity}
-            </p>
-
-            <h3 className="mt-2 text-2xl font-semibold tracking-[-0.04em]">
-              {t.recent}
-            </h3>
-
-            <p className="mt-1 text-xs text-black/35">
-              {t.recentDesc}
-            </p>
-          </div>
-
-          <Clock3 size={17} className="mt-1 text-black/20" />
-        </div>
-
-        {/* mobile */}
-        <div className="divide-y divide-black/[0.06] lg:hidden">
-          {data?.recentSales.length ? (
-            data.recentSales.map((sale) => (
-              <div key={sale.id} className="p-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-extrabold">
-                      {sale.orderCode}
-                    </p>
-
-                    <p className="mt-1 truncate text-xs text-black/35">
-                      {sale.name || t.generalCustomer}
-                    </p>
-                  </div>
-
-                  <p className="whitespace-nowrap text-sm font-extrabold">
-                    {formatCurrency(sale.total, locale)}
-                  </p>
-                </div>
-
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  <PaymentBadge
-                    method={sale.paymentMethod}
-                    locale={locale}
-                  />
-
-                  <span className="rounded-full bg-[#f3f3ef] px-2.5 py-1 text-[10px] font-bold text-black/40">
-                    {sale.branchName || t.mainOutlet}
-                  </span>
-
-                  <span className="text-[10px] font-bold text-black/30">
-                    {formatDate(sale.createdAt, locale)}
-                  </span>
-                </div>
-              </div>
-            ))
-          ) : (
-            <div className="px-5 py-12 text-center text-xs text-black/35">
-              {t.noTransactions}
-            </div>
-          )}
-        </div>
-
-        {/* desktop */}
-        <div className="hidden overflow-x-auto lg:block">
-          <table className="min-w-full text-left">
-            <thead className="bg-[#fafaf8]">
-              <tr className="text-[9px] font-extrabold uppercase tracking-[0.15em] text-black/30">
-                <th className="px-6 py-3.5">{t.order}</th>
-                <th className="px-5 py-3.5">{t.customer}</th>
-                <th className="px-5 py-3.5">{t.branch}</th>
-                <th className="px-5 py-3.5">{t.payment}</th>
-                <th className="px-5 py-3.5">{t.time}</th>
-                <th className="px-6 py-3.5 text-right">{t.total}</th>
-              </tr>
-            </thead>
-
-            <tbody className="divide-y divide-black/[0.06]">
-              {data?.recentSales.length ? (
-                data.recentSales.map((sale) => (
-                  <tr
-                    key={sale.id}
-                    className="text-xs text-black/50 transition hover:bg-[#fafaf8]"
-                  >
-                    <td className="px-6 py-4 font-extrabold text-black">
-                      {sale.orderCode}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      {sale.name || t.generalCustomer}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      {sale.branchName || t.mainOutlet}
-                    </td>
-
-                    <td className="px-5 py-4">
-                      <PaymentBadge
-                        method={sale.paymentMethod}
-                        locale={locale}
-                      />
-                    </td>
-
-                    <td className="whitespace-nowrap px-5 py-4">
-                      {formatDate(sale.createdAt, locale)}
-                    </td>
-
-                    <td className="whitespace-nowrap px-6 py-4 text-right font-extrabold text-black">
-                      {formatCurrency(sale.total, locale)}
-                    </td>
-                  </tr>
-                ))
-              ) : (
-                <tr>
-                  <td
-                    colSpan={6}
-                    className="px-6 py-14 text-center text-xs text-black/35"
-                  >
-                    {t.noTransactions}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <SalesHistorySection slug={slug} />
     </div>
   );
 }
@@ -1275,29 +1135,5 @@ function FinanceItem({
         {value}
       </span>
     </div>
-  );
-}
-
-function PaymentBadge({
-  method,
-  locale,
-}: {
-  method: "cash" | "qris" | null | undefined;
-  locale: Locale;
-}) {
-  const t = copy[locale];
-
-  const label =
-    method === "cash"
-      ? t.cash
-      : method === "qris"
-        ? t.qris
-        : t.other;
-
-  return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-black/[0.08] bg-white px-2.5 py-1 text-[10px] font-extrabold text-black/50">
-      <CreditCard size={11} />
-      {label}
-    </span>
   );
 }

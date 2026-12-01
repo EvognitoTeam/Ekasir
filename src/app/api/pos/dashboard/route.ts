@@ -1,108 +1,432 @@
-import { NextResponse } from 'next/server';
-import { db } from '@/db';
-import { mitra, orders, products, materials, coupon } from '@/db/schema'; 
-import { eq, and, gte, lte, or, notInArray, sql, isNull } from 'drizzle-orm';
-import { cookies } from 'next/headers';
-import { jwtVerify } from 'jose';
+import {
+  NextResponse,
+} from 'next/server';
 
-const SECRET_KEY = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'rahasia-super-aman-evokasir-2026'
-);
+import {
+  and,
+  eq,
+  gte,
+  isNull,
+  lte,
+  notInArray,
+  or,
+  sql,
+} from 'drizzle-orm';
 
-// Helper Auth
-async function getAuthPayload() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
-  if (!token) return null;
+import {
+  db,
+} from '@/db';
+
+import {
+  coupon,
+  materials,
+  orders,
+  products,
+} from '@/db/schema';
+
+import {
+  readKaloSession,
+} from '@/lib/auth/session';
+
+export const dynamic =
+  'force-dynamic';
+
+export async function GET(
+  request: Request,
+) {
   try {
-    const verified = await jwtVerify(token, SECRET_KEY);
-    return verified.payload as any;
-  } catch (err) {
-    return null;
-  }
-}
+    const session =
+      await readKaloSession();
 
-export async function GET(request: Request) {
-  try {
-    // 🔴 1. Verifikasi Token & Ambil data user (mitraId & branchId)
-    const payload = await getAuthPayload();
-    if (!payload) return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
+    if (
+      !session
+    ) {
+      return NextResponse.json(
+        {
+          success:
+            false,
+          message:
+            'Unauthorized',
+        },
+        {
+          status:
+            401,
+        },
+      );
+    }
 
-    const { searchParams } = new URL(request.url);
-    const dateParam = searchParams.get('date') || 'today';
+    if (
+      String(
+        session.role ??
+          '',
+      ).toLowerCase() !==
+      'owner'
+    ) {
+      return NextResponse.json(
+        {
+          success:
+            false,
+          message:
+            'Akun tidak memiliki akses ke dashboard Admin.',
+        },
+        {
+          status:
+            403,
+        },
+      );
+    }
 
-    const mitraId = Number(payload.mitraId);
-    const branchId = payload.branchId ? Number(payload.branchId) : null;
+    const {
+      searchParams,
+    } =
+      new URL(
+        request.url,
+      );
 
-    // 2. Tentukan Rentang Waktu
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
-    const startOfYesterday = new Date(startOfToday.getTime() - 24 * 60 * 60 * 1000);
-    const endOfYesterday = new Date(startOfToday.getTime() - 1);
-    const targetStart = dateParam === 'yesterday' ? startOfYesterday : startOfToday;
-    const targetEnd = dateParam === 'yesterday' ? endOfYesterday : endOfToday;
+    const requestedSlug =
+      String(
+        searchParams.get(
+          'slug',
+        ) ??
+        '',
+      ).trim();
 
-    // 🔴 3. Helper function untuk membuat kondisi dasar (mitraId + branchId opsional)
-    const getBaseCondition = (table: any) => {
-      const condition = [eq(table.mitra_id, mitraId)];
-      if (branchId) condition.push(eq(table.branch_id, branchId));
-      return condition;
-    };
+    if (
+      requestedSlug &&
+      requestedSlug !==
+        session.slug
+    ) {
+      return NextResponse.json(
+        {
+          success:
+            false,
+          message:
+            'Session tidak sesuai dengan tenant yang dibuka.',
+        },
+        {
+          status:
+            403,
+        },
+      );
+    }
 
-    // 4. Jalankan Query Secara Paralel dengan branch_id terintegrasi
-    const [ordersCountRes, activeOrdersRes, depletedRes, lowStockRes, activePromoRes] = await Promise.all([
-      db.select({ count: sql<number>`count(*)` })
-        .from(orders)
-        .where(and(
-          ...getBaseCondition(orders),
-          gte(orders.createdAt, targetStart),
-          lte(orders.createdAt, targetEnd)
-        )),
+    const dateParam =
+      searchParams.get(
+        'date',
+      ) ===
+      'yesterday'
+        ? 'yesterday'
+        : 'today';
 
-      db.select({ count: sql<number>`count(*)` })
-        .from(orders)
-        .where(and(
-          ...getBaseCondition(orders),
-          notInArray(orders.status, ['completed', 'cancelled'])
-        )),
+    const mitraId =
+      Number(
+        session.mitraId,
+      );
 
-      db.select({ count: sql<number>`count(*)` })
-        .from(products)
-        .where(and(
-          ...getBaseCondition(products),
-          or(eq(products.status, 0), lte(products.stock, 0))
-        )),
+    const branchId =
+      session.branchId ==
+      null
+        ? null
+        : Number(
+            session.branchId,
+          );
 
-      db.select({ count: sql<number>`count(*)` })
-        .from(materials)
-        .where(and(
-          ...getBaseCondition(materials),
-          sql`${materials.stock} <= ${materials.low_stock_threshold}`
-        )),
+    if (
+      !Number.isInteger(
+        mitraId,
+      ) ||
+      mitraId <=
+      0
+    ) {
+      return NextResponse.json(
+        {
+          success:
+            false,
+          message:
+            'Mitra pada session tidak valid.',
+        },
+        {
+          status:
+            401,
+        },
+      );
+    }
 
-      db.select({ count: sql<number>`count(*)` })
-        .from(coupon)
-        .where(and(
-          ...getBaseCondition(coupon),
-          isNull(coupon.deletedAt), // Pastikan kupon tidak dihapus
-          or(sql`${coupon.expired_date} IS NULL`, gte(coupon.expired_date, now))
-        ))
-    ]);
+    const now =
+      new Date();
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        targetOrderCount: Number(ordersCountRes[0]?.count || 0),
-        activeOrdersCount: Number(activeOrdersRes[0]?.count || 0),
-        depleted: Number(depletedRes[0]?.count || 0),
-        lowStock: Number(lowStockRes[0]?.count || 0),
-        activePromoCount: Number(activePromoRes[0]?.count || 0)
-      }
-    });
+    const startOfToday =
+      new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        0,
+        0,
+        0,
+        0,
+      );
 
-  } catch (error) {
-    console.error("Dashboard Stats Error:", error);
-    return NextResponse.json({ success: false, message: 'Gagal memuat ringkasan data' }, { status: 500 });
+    const endOfToday =
+      new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        23,
+        59,
+        59,
+        999,
+      );
+
+    const startOfYesterday =
+      new Date(
+        startOfToday.getTime() -
+          24 *
+            60 *
+            60 *
+            1000,
+      );
+
+    const endOfYesterday =
+      new Date(
+        startOfToday.getTime() -
+          1,
+      );
+
+    const targetStart =
+      dateParam ===
+      'yesterday'
+        ? startOfYesterday
+        : startOfToday;
+
+    const targetEnd =
+      dateParam ===
+      'yesterday'
+        ? endOfYesterday
+        : endOfToday;
+
+    const getBaseCondition =
+      (
+        table:
+          any,
+      ) => {
+        const condition =
+          [
+            eq(
+              table.mitra_id,
+              mitraId,
+            ),
+          ];
+
+        if (
+          branchId !==
+          null &&
+          Number.isInteger(
+            branchId,
+          )
+        ) {
+          condition.push(
+            eq(
+              table.branch_id,
+              branchId,
+            ),
+          );
+        }
+
+        return condition;
+      };
+
+    const [
+      ordersCountRes,
+      activeOrdersRes,
+      depletedRes,
+      lowStockRes,
+      activePromoRes,
+    ] =
+      await Promise.all([
+        db
+          .select({
+            count:
+              sql<number>`count(*)`,
+          })
+          .from(
+            orders,
+          )
+          .where(
+            and(
+              ...getBaseCondition(
+                orders,
+              ),
+              gte(
+                orders.createdAt,
+                targetStart,
+              ),
+              lte(
+                orders.createdAt,
+                targetEnd,
+              ),
+            ),
+          ),
+
+        db
+          .select({
+            count:
+              sql<number>`count(*)`,
+          })
+          .from(
+            orders,
+          )
+          .where(
+            and(
+              ...getBaseCondition(
+                orders,
+              ),
+              notInArray(
+                orders.status,
+                [
+                  'completed',
+                  'cancelled',
+                ],
+              ),
+            ),
+          ),
+
+        db
+          .select({
+            count:
+              sql<number>`count(*)`,
+          })
+          .from(
+            products,
+          )
+          .where(
+            and(
+              ...getBaseCondition(
+                products,
+              ),
+              or(
+                eq(
+                  products.status,
+                  0,
+                ),
+                lte(
+                  products.stock,
+                  0,
+                ),
+              ),
+            ),
+          ),
+
+        db
+          .select({
+            count:
+              sql<number>`count(*)`,
+          })
+          .from(
+            materials,
+          )
+          .where(
+            and(
+              ...getBaseCondition(
+                materials,
+              ),
+              sql`${materials.stock} <= ${materials.low_stock_threshold}`,
+            ),
+          ),
+
+        db
+          .select({
+            count:
+              sql<number>`count(*)`,
+          })
+          .from(
+            coupon,
+          )
+          .where(
+            and(
+              ...getBaseCondition(
+                coupon,
+              ),
+              isNull(
+                coupon.deletedAt,
+              ),
+              or(
+                sql`${coupon.expired_date} IS NULL`,
+                gte(
+                  coupon.expired_date,
+                  now,
+                ),
+              ),
+            ),
+          ),
+      ]);
+
+    return NextResponse.json(
+      {
+        success:
+          true,
+        data: {
+          targetOrderCount:
+            Number(
+              ordersCountRes[0]
+                ?.count ??
+                0,
+            ),
+
+          activeOrdersCount:
+            Number(
+              activeOrdersRes[0]
+                ?.count ??
+                0,
+            ),
+
+          depleted:
+            Number(
+              depletedRes[0]
+                ?.count ??
+                0,
+            ),
+
+          lowStock:
+            Number(
+              lowStockRes[0]
+                ?.count ??
+                0,
+            ),
+
+          activePromoCount:
+            Number(
+              activePromoRes[0]
+                ?.count ??
+                0,
+            ),
+        },
+      },
+      {
+        headers: {
+          'Cache-Control':
+            'no-store',
+        },
+      },
+    );
+  } catch (
+    error
+  ) {
+    console.error(
+      '[ADMIN_DASHBOARD_STATS_ERROR]',
+      error,
+    );
+
+    return NextResponse.json(
+      {
+        success:
+          false,
+        message:
+          'Gagal memuat ringkasan data.',
+      },
+      {
+        status:
+          500,
+      },
+    );
   }
 }

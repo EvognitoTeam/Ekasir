@@ -13,8 +13,11 @@ import {
   orders,
   products,
 } from '@/db/schema';
-import { requirePosAuth } from '@/lib/auth/posAuth';
-import { queueTableIoT } from '@/lib/iot/publish';
+import { requirePosAuth, type PosSession } from '@/lib/auth/posAuth';
+import {
+  queueTableIoT,
+  queueTablePagerIoT,
+} from '@/lib/iot/publish';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -26,8 +29,7 @@ type KitchenStatus =
   | 'ready'
   | 'cancelled';
 
-type KitchenTargetStatus =
-  | 'preparing';
+type KitchenTargetStatus = 'preparing';
 
 type KitchenOrderItem = {
   id: number;
@@ -37,6 +39,9 @@ type KitchenOrderItem = {
   price: string | number | null;
   notes: unknown;
   menu_name: string | null;
+  kitchen_ready: boolean;
+  kitchen_ready_at: Date | null;
+  kitchen_ready_by: number | null;
 };
 
 function jsonError(
@@ -49,110 +54,41 @@ function jsonError(
     {
       success: false,
       message,
-      error: {
-        code,
-        details,
-      },
+      error: { code, details },
     },
     { status },
   );
 }
 
 function normalizeString(value: unknown): string {
-  if (typeof value === 'string') {
-    return value.trim();
-  }
-
+  if (typeof value === 'string') return value.trim();
   return String(value ?? '').trim();
 }
 
 function toPositiveInteger(value: unknown): number | null {
-  if (value === null || value === undefined || value === '') {
-    return null;
-  }
-
+  if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
-
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    return null;
-  }
-
+  if (!Number.isInteger(parsed) || parsed <= 0) return null;
   return parsed;
 }
 
 function normalizeTargetStatus(value: unknown): KitchenTargetStatus | null {
   const status = normalizeString(value).toLowerCase();
-
-  if (
-    status === 'preparing'
-  ) {
-    return status;
-  }
-
-  return null;
+  return status === 'preparing' ? 'preparing' : null;
 }
 
 function parseOrderNotes(notes: unknown): unknown[] {
-  if (notes === null || notes === undefined || notes === '') {
-    return [];
-  }
-
-  if (Array.isArray(notes)) {
-    return notes;
-  }
-
-  if (typeof notes === 'object') {
-    return [notes];
-  }
-
-  if (typeof notes !== 'string') {
-    return [];
-  }
+  if (notes === null || notes === undefined || notes === '') return [];
+  if (Array.isArray(notes)) return notes;
+  if (typeof notes === 'object') return [notes];
+  if (typeof notes !== 'string') return [];
 
   try {
     const parsed = JSON.parse(notes) as unknown;
-
-    if (Array.isArray(parsed)) {
-      return parsed;
-    }
-
-    if (parsed !== null && parsed !== undefined) {
-      return [parsed];
-    }
-
-    return [];
+    if (Array.isArray(parsed)) return parsed;
+    return parsed === null || parsed === undefined ? [] : [parsed];
   } catch {
     return [];
-  }
-}
-
-function isValidKitchenTransition(
-  currentStatus: KitchenStatus,
-  nextStatus: KitchenTargetStatus,
-): boolean {
-  if (currentStatus === nextStatus) {
-    return true;
-  }
-
-  const transitions: Record<KitchenStatus, readonly KitchenTargetStatus[]> = {
-    pending: [],
-    confirmed: ['preparing'],
-    preparing: [],
-    ready: [],
-    cancelled: [],
-  };
-
-  return transitions[currentStatus].includes(nextStatus);
-}
-
-function getExpectedNextStatus(
-  currentStatus: KitchenStatus,
-): KitchenTargetStatus | null {
-  switch (currentStatus) {
-    case 'confirmed':
-      return 'preparing';
-    default:
-      return null;
   }
 }
 
@@ -166,50 +102,64 @@ function isKitchenStatus(value: unknown): value is KitchenStatus {
   );
 }
 
+function orderScopeConditions(
+  session: PosSession,
+  orderId?: number,
+) {
+  const conditions = [
+    eq(orders.mitra_id, session.mitraId),
+    isNull(orders.deletedAt),
+  ];
+
+  if (orderId) conditions.push(eq(orders.id, orderId));
+
+  if (session.role === 'Kitchen') {
+    conditions.push(
+      session.branchId === null
+        ? isNull(orders.branch_id)
+        : eq(orders.branch_id, session.branchId),
+    );
+  }
+
+  return conditions;
+}
+
+async function getKitchenOrder(
+  session: PosSession,
+  orderId: number,
+) {
+  const [targetOrder] = await db
+    .select({
+      id: orders.id,
+      status: orders.status,
+      branchId: orders.branch_id,
+      tableId: orders.table_number,
+    })
+    .from(orders)
+    .where(and(...orderScopeConditions(session, orderId)))
+    .limit(1);
+
+  return targetOrder ?? null;
+}
+
 /**
  * GET /api/pos/kitchen/orders
  *
- * Role:
- * - Owner   : dapat memantau seluruh order di mitranya, sama seperti behaviour lama.
- * - Kitchen : hanya order pada branch yang terikat di session.
- *
- * Perbaikan utama:
- * - auth memakai requirePosAuth() yang memverifikasi JWT + user DB + mitra DB.
- * - order soft-delete tidak ikut dikirim.
- * - menghilangkan N+1 query orderItems. Semua item diambil dengan satu query.
- * - response tetap mempertahankan bentuk yang dipakai Kitchen UI.
+ * Kitchen staff hanya melihat cabangnya sendiri. Owner boleh memantau seluruh
+ * mitra. Checklist item disimpan per order_items, sehingga item dengan nama
+ * sama pada order berbeda tetap mempunyai progres yang terpisah.
  */
 export async function GET(): Promise<Response> {
-  const auth = await requirePosAuth({
-    roles: ['Owner', 'Kitchen'],
-  });
-
-  if (!auth.ok) {
-    return auth.response;
-  }
+  const auth = await requirePosAuth({ roles: ['Owner', 'Kitchen'] });
+  if (!auth.ok) return auth.response;
 
   const { session } = auth;
 
   try {
-    const orderConditions = [
-      eq(orders.mitra_id, session.mitraId),
-      isNull(orders.deletedAt),
-    ];
-
-    // Preserve behaviour lama:
-    // Kitchen selalu branch-scoped, Owner dapat melihat seluruh mitra.
-    if (session.role === 'Kitchen') {
-      orderConditions.push(
-        session.branchId === null
-          ? isNull(orders.branch_id)
-          : eq(orders.branch_id, session.branchId),
-      );
-    }
-
     const rawOrders = await db
       .select()
       .from(orders)
-      .where(and(...orderConditions))
+      .where(and(...orderScopeConditions(session)))
       .orderBy(desc(orders.createdAt));
 
     if (rawOrders.length === 0) {
@@ -217,10 +167,7 @@ export async function GET(): Promise<Response> {
         success: true,
         data: [],
         scope: {
-          branchId:
-            session.role === 'Kitchen'
-              ? session.branchId
-              : null,
+          branchId: session.role === 'Kitchen' ? session.branchId : null,
           allBranches: session.role === 'Owner',
         },
       });
@@ -237,13 +184,18 @@ export async function GET(): Promise<Response> {
         price: orderItems.price,
         notes: orderItems.notes,
         menu_name: products.name,
+        kitchen_ready: orderItems.kitchenReady,
+        kitchen_ready_at: orderItems.kitchenReadyAt,
+        kitchen_ready_by: orderItems.kitchenReadyBy,
       })
       .from(orderItems)
-      .leftJoin(
-        products,
-        eq(orderItems.product_id, products.id),
-      )
-      .where(inArray(orderItems.order_id, orderIds));
+      .leftJoin(products, eq(orderItems.product_id, products.id))
+      .where(
+        and(
+          inArray(orderItems.order_id, orderIds),
+          isNull(orderItems.deletedAt),
+        ),
+      );
 
     const itemsByOrderId = new Map<number, KitchenOrderItem[]>();
 
@@ -259,6 +211,10 @@ export async function GET(): Promise<Response> {
         price: item.price,
         notes: item.notes,
         menu_name: item.menu_name,
+        kitchen_ready: Boolean(item.kitchen_ready),
+        kitchen_ready_at: item.kitchen_ready_at,
+        kitchen_ready_by:
+          item.kitchen_ready_by === null ? null : Number(item.kitchen_ready_by),
       });
 
       itemsByOrderId.set(orderId, existing);
@@ -267,6 +223,7 @@ export async function GET(): Promise<Response> {
     const historyWithItems = rawOrders.map((order) => {
       const orderId = Number(order.id);
       const items = itemsByOrderId.get(orderId) ?? [];
+      const readyItems = items.filter((item) => item.kitchen_ready).length;
 
       const itemsWithParsedNotes = items.map((item) => ({
         ...item,
@@ -281,6 +238,8 @@ export async function GET(): Promise<Response> {
       return {
         ...order,
         orderType: isTakeaway ? 'takeaway' : 'dine-in',
+        kitchenReadyItems: readyItems,
+        kitchenTotalItems: items.length,
         items: itemsWithParsedNotes,
       };
     });
@@ -289,16 +248,12 @@ export async function GET(): Promise<Response> {
       success: true,
       data: historyWithItems,
       scope: {
-        branchId:
-          session.role === 'Kitchen'
-            ? session.branchId
-            : null,
+        branchId: session.role === 'Kitchen' ? session.branchId : null,
         allBranches: session.role === 'Owner',
       },
     });
   } catch (error) {
     console.error('[KITCHEN_GET_ORDERS_ERROR]', error);
-
     return jsonError(
       500,
       'Terjadi kesalahan saat memuat pesanan dapur.',
@@ -310,79 +265,44 @@ export async function GET(): Promise<Response> {
 /**
  * PUT /api/pos/kitchen/orders
  *
- * Kitchen hanya menangani lifecycle dapur:
+ * action = "toggle-item"
+ * - checklist per line item hanya saat order PREPARING
+ * - item pada order lain tidak ikut berubah walaupun produknya sama
+ * - ketika semua item selesai, order otomatis PREPARING -> READY
  *
- * confirmed -> preparing
+ * tanpa action
+ * - status CONFIRMED -> PREPARING
  *
- * Status ready dipindahkan ke Cashier/front-of-house.
- *
- * Status "confirmed" sengaja TIDAK dibuat dari endpoint Kitchen ini.
- * Pada codebase sekarang, first-confirmation memiliki side-effect lain
- * (product stock / loyalty) di route order history. Membiarkan Kitchen
- * mengubah pending -> confirmed atau pending -> preparing akan melewati
- * side-effect tersebut.
- *
- * Setelah side-effect order dipindahkan ke OrderService bersama,
- * endpoint ini dan cashier dapat memakai service yang sama.
+ * COMPLETED tetap hanya boleh dilakukan Cashier/front-of-house.
  */
 export async function PUT(request: Request): Promise<Response> {
-  const auth = await requirePosAuth({
-    roles: ['Owner', 'Kitchen'],
-  });
-
-  if (!auth.ok) {
-    return auth.response;
-  }
+  const auth = await requirePosAuth({ roles: ['Owner', 'Kitchen'] });
+  if (!auth.ok) return auth.response;
 
   const { session } = auth;
 
   let body: {
+    action?: unknown;
     orderId?: unknown;
+    itemId?: unknown;
+    ready?: unknown;
     status?: unknown;
     slug?: unknown;
   };
 
   try {
-    body = (await request.json()) as {
-      orderId?: unknown;
-      status?: unknown;
-      slug?: unknown;
-    };
+    body = (await request.json()) as typeof body;
   } catch {
-    return jsonError(
-      400,
-      'Request body harus berupa JSON yang valid.',
-      'INVALID_JSON',
-    );
+    return jsonError(400, 'Request body harus berupa JSON yang valid.', 'INVALID_JSON');
   }
 
   const orderId = toPositiveInteger(body.orderId);
-  const nextStatus = normalizeTargetStatus(body.status);
   const requestSlug = normalizeString(body.slug);
 
   if (!orderId) {
-    return jsonError(
-      400,
-      'Order ID tidak valid.',
-      'KITCHEN_ORDER_ID_INVALID',
-    );
+    return jsonError(400, 'Order ID tidak valid.', 'KITCHEN_ORDER_ID_INVALID');
   }
 
-  if (!nextStatus) {
-    return jsonError(
-      400,
-      'Status Kitchen tidak valid.',
-      'KITCHEN_STATUS_INVALID',
-      {
-        allowedStatuses: [
-          'preparing',
-        ],
-      },
-    );
-  }
-
-  // UI Kitchen saat ini mengirim slug. Jadikan sebagai validasi tambahan,
-  // bukan sebagai sumber tenant.
   if (requestSlug && requestSlug !== session.slug) {
     return jsonError(
       403,
@@ -392,30 +312,7 @@ export async function PUT(request: Request): Promise<Response> {
   }
 
   try {
-    const targetConditions = [
-      eq(orders.id, orderId),
-      eq(orders.mitra_id, session.mitraId),
-      isNull(orders.deletedAt),
-    ];
-
-    if (session.role === 'Kitchen') {
-      targetConditions.push(
-        session.branchId === null
-          ? isNull(orders.branch_id)
-          : eq(orders.branch_id, session.branchId),
-      );
-    }
-
-    const [targetOrder] = await db
-      .select({
-        id: orders.id,
-        status: orders.status,
-        branchId: orders.branch_id,
-        tableId: orders.table_number,
-      })
-      .from(orders)
-      .where(and(...targetConditions))
-      .limit(1);
+    const targetOrder = await getKitchenOrder(session, orderId);
 
     if (!targetOrder) {
       return jsonError(
@@ -430,22 +327,160 @@ export async function PUT(request: Request): Promise<Response> {
         409,
         'Status pesanan saat ini tidak dikenali.',
         'KITCHEN_CURRENT_STATUS_INVALID',
-        {
-          currentStatus: targetOrder.status,
-        },
+        { currentStatus: targetOrder.status },
       );
     }
 
-    const currentStatus = targetOrder.status;
+    if (normalizeString(body.action).toLowerCase() === 'toggle-item') {
+      const itemId = toPositiveInteger(body.itemId);
 
-    // Idempotent replay. Jika browser mengulang PUT yang sama,
-    // jangan menulis timestamp baru.
-    if (currentStatus === nextStatus) {
-      if (targetOrder.tableId !== null) {
-        queueTableIoT(
-          targetOrder.tableId,
-          `kitchen-idempotent:${nextStatus}`,
+      if (!itemId || typeof body.ready !== 'boolean') {
+        return jsonError(
+          400,
+          'Item dan status checklist tidak valid.',
+          'KITCHEN_ITEM_CHECKLIST_INVALID',
         );
+      }
+
+      if (targetOrder.status !== 'preparing') {
+        return jsonError(
+          409,
+          targetOrder.status === 'confirmed'
+            ? 'Mulai proses order terlebih dahulu sebelum checklist item.'
+            : targetOrder.status === 'ready'
+              ? 'Order sudah Ready dan checklist dikunci.'
+              : 'Checklist item hanya tersedia saat order sedang diproses.',
+          'KITCHEN_ITEM_CHECKLIST_LOCKED',
+          { currentStatus: targetOrder.status },
+        );
+      }
+
+      const [targetItem] = await db
+        .select({
+          id: orderItems.id,
+          kitchenReady: orderItems.kitchenReady,
+        })
+        .from(orderItems)
+        .where(
+          and(
+            eq(orderItems.id, itemId),
+            eq(orderItems.order_id, orderId),
+            isNull(orderItems.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (!targetItem) {
+        return jsonError(
+          404,
+          'Item pesanan tidak ditemukan.',
+          'KITCHEN_ORDER_ITEM_NOT_FOUND',
+        );
+      }
+
+      const desiredReady = body.ready;
+      const now = new Date();
+
+      if (Boolean(targetItem.kitchenReady) !== desiredReady) {
+        await db
+          .update(orderItems)
+          .set({
+            kitchenReady: desiredReady,
+            kitchenReadyAt: desiredReady ? now : null,
+            kitchenReadyBy: desiredReady ? session.userId : null,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              eq(orderItems.id, itemId),
+              eq(orderItems.order_id, orderId),
+              isNull(orderItems.deletedAt),
+            ),
+          );
+      }
+
+      const currentItems = await db
+        .select({
+          id: orderItems.id,
+          kitchenReady: orderItems.kitchenReady,
+        })
+        .from(orderItems)
+        .where(
+          and(
+            eq(orderItems.order_id, orderId),
+            isNull(orderItems.deletedAt),
+          ),
+        );
+
+      const totalItems = currentItems.length;
+      const readyItems = currentItems.filter((item) => Boolean(item.kitchenReady)).length;
+      const allReady = totalItems > 0 && readyItems === totalItems;
+      let finalStatus: KitchenStatus = targetOrder.status;
+
+      if (allReady) {
+        const updateResult = await db
+          .update(orders)
+          .set({
+            status: 'ready',
+            readyAt: now,
+            updatedAt: now,
+          })
+          .where(
+            and(
+              ...orderScopeConditions(session, orderId),
+              eq(orders.status, 'preparing'),
+            ),
+          );
+
+        const header = updateResult[0] as { affectedRows?: number };
+        if (Number(header?.affectedRows ?? 0) > 0) {
+          finalStatus = 'ready';
+
+          if (targetOrder.tableId !== null) {
+            queueTableIoT(targetOrder.tableId, 'kitchen-all-items-ready');
+            queueTablePagerIoT(
+              targetOrder.tableId,
+              true,
+              'kitchen-all-items-ready',
+              'order_ready',
+            );
+          }
+        }
+      }
+
+      return NextResponse.json({
+        success: true,
+        message: allReady
+          ? 'Semua item selesai. Order otomatis Ready.'
+          : desiredReady
+            ? 'Item ditandai selesai.'
+            : 'Checklist item dibatalkan.',
+        data: {
+          orderId,
+          itemId,
+          ready: desiredReady,
+          readyItems,
+          totalItems,
+          allReady,
+          status: finalStatus,
+        },
+      });
+    }
+
+    const nextStatus = normalizeTargetStatus(body.status);
+
+    if (!nextStatus) {
+      return jsonError(
+        400,
+        'Status Kitchen tidak valid.',
+        'KITCHEN_STATUS_INVALID',
+        { allowedStatuses: ['preparing'] },
+      );
+    }
+
+    if (targetOrder.status === nextStatus) {
+      if (targetOrder.tableId !== null) {
+        queueTableIoT(targetOrder.tableId, `kitchen-idempotent:${nextStatus}`);
       }
 
       return NextResponse.json({
@@ -454,52 +489,43 @@ export async function PUT(request: Request): Promise<Response> {
         message: 'Status pesanan sudah sesuai.',
         data: {
           orderId,
-          previousStatus: currentStatus,
+          previousStatus: targetOrder.status,
           status: nextStatus,
         },
       });
     }
 
-    if (!isValidKitchenTransition(currentStatus, nextStatus)) {
+    if (targetOrder.status !== 'confirmed' || nextStatus !== 'preparing') {
       return jsonError(
         409,
-        currentStatus === 'pending'
+        targetOrder.status === 'pending'
           ? 'Pesanan belum dikonfirmasi oleh flow order/cashier.'
-          : 'Perubahan status pesanan tidak diperbolehkan.',
+          : 'Kitchen hanya dapat memulai order confirmed menjadi preparing.',
         'KITCHEN_INVALID_STATUS_TRANSITION',
         {
-          currentStatus,
+          currentStatus: targetOrder.status,
           requestedStatus: nextStatus,
-          expectedStatus: getExpectedNextStatus(currentStatus),
+          expectedStatus: targetOrder.status === 'confirmed' ? 'preparing' : null,
         },
       );
     }
 
     const now = new Date();
-    const updateData: Partial<typeof orders.$inferInsert> = {
-      status: nextStatus,
-      updatedAt: now,
-    };
-
-    if (nextStatus === 'preparing') {
-      updateData.preparingAt = now;
-    }
-
-    // Compare-and-swap pada current status mencegah dua request bersamaan
-    // melakukan transition berbeda dari state lama yang sama.
-    const updateConditions = [
-      ...targetConditions,
-      eq(orders.status, currentStatus),
-    ];
-
     const updateResult = await db
       .update(orders)
-      .set(updateData)
-      .where(and(...updateConditions));
+      .set({
+        status: 'preparing',
+        preparingAt: now,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          ...orderScopeConditions(session, orderId),
+          eq(orders.status, 'confirmed'),
+        ),
+      );
 
-    const header = updateResult[0] as {
-      affectedRows?: number;
-    };
+    const header = updateResult[0] as { affectedRows?: number };
 
     if (Number(header?.affectedRows ?? 0) === 0) {
       return jsonError(
@@ -509,40 +535,24 @@ export async function PUT(request: Request): Promise<Response> {
       );
     }
 
-    /*
-     * IoT trigger dilakukan setelah DB berhasil berubah.
-     *
-     * Gateway 3010 akan membaca ulang table + active order dari DB
-     * lalu mengirim full snapshot ke ESP32.
-     *
-     * preparing:
-     * - display berubah ke PREPARING
-     *
-     * Ready tidak boleh dibuat oleh Kitchen.
-     * Pager baru aktif ketika Cashier mengubah preparing -> ready.
-     */
     if (targetOrder.tableId !== null) {
-      queueTableIoT(
-        targetOrder.tableId,
-        `kitchen-status:${nextStatus}`,
-      );
+      queueTableIoT(targetOrder.tableId, 'kitchen-status:preparing');
     }
 
     return NextResponse.json({
       success: true,
-      message: 'Status pesanan diperbarui!',
+      message: 'Pesanan mulai diproses.',
       data: {
         orderId,
-        previousStatus: currentStatus,
-        status: nextStatus,
+        previousStatus: targetOrder.status,
+        status: 'preparing',
       },
     });
   } catch (error) {
     console.error('[KITCHEN_PUT_ORDER_ERROR]', error);
-
     return jsonError(
       500,
-      'Gagal memperbarui status pesanan.',
+      'Gagal memperbarui pesanan dapur.',
       'KITCHEN_ORDER_UPDATE_FAILED',
     );
   }

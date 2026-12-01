@@ -871,11 +871,8 @@ export default function KitchenDisplay() {
         newStatus: Order['status'],
       ): Promise<void> => {
         /*
-         * Kitchen hanya boleh confirmed -> preparing.
-         * Ready adalah aksi Cashier/front-of-house.
-         *
-         * Guard ini menjaga UI lama/KitchenTicket lama agar tidak
-         * mengirim PUT ready walaupun tombolnya masih sempat terlihat.
+         * Perubahan status manual dari Kitchen hanya confirmed -> preparing.
+         * Status ready dibuat otomatis oleh checklist ketika seluruh item selesai.
          */
         if (
           newStatus !== 'preparing'
@@ -883,7 +880,7 @@ export default function KitchenDisplay() {
           Toast.fire({
             icon: 'info',
             title:
-              'Status Ready dilakukan dari Kasir.',
+              'Status Ready otomatis ketika seluruh item dapur selesai.',
           });
 
           return;
@@ -1032,6 +1029,128 @@ export default function KitchenDisplay() {
         orders,
         slug,
       ],
+    );
+
+  /*
+   * Checklist item dapur per order line.
+   * Item dengan produk yang sama pada order lain tetap independen karena
+   * update memakai order_item.id + order_id.
+   */
+  const executeItemToggle =
+    useCallback(
+      async (
+        orderId: string,
+        itemId: number,
+        ready: boolean,
+      ): Promise<void> => {
+        const previousOrder = orders.find(
+          (order) => String(order.id) === String(orderId),
+        );
+
+        if (!previousOrder) {
+          Toast.fire({
+            icon: 'error',
+            title: 'Pesanan tidak ditemukan.',
+          });
+          return;
+        }
+
+        setOrders((currentOrders) =>
+          currentOrders.map((order) => {
+            if (String(order.id) !== String(orderId) || !Array.isArray(order.items)) {
+              return order;
+            }
+
+            return {
+              ...order,
+              items: order.items.map((item: any) =>
+                Number(item?.id ?? item?.order_item_id ?? 0) === itemId
+                  ? {
+                      ...item,
+                      kitchen_ready: ready,
+                      kitchenReady: ready,
+                      kitchen_ready_at: ready ? new Date().toISOString() : null,
+                    }
+                  : item,
+              ),
+            };
+          }),
+        );
+
+        try {
+          const response = await fetch('/api/pos/kitchen/orders', {
+            method: 'PUT',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+            },
+            credentials: 'include',
+            cache: 'no-store',
+            body: JSON.stringify({
+              action: 'toggle-item',
+              orderId: Number(orderId),
+              itemId,
+              ready,
+              slug,
+            }),
+          });
+
+          const result = (await response.json().catch(() => null)) as {
+            success?: boolean;
+            message?: string;
+            data?: {
+              readyItems?: number;
+              totalItems?: number;
+              allReady?: boolean;
+              status?: Order['status'];
+            };
+          } | null;
+
+          if (!response.ok || !result?.success) {
+            throw new Error(
+              result?.message ?? 'Gagal memperbarui checklist dapur.',
+            );
+          }
+
+          if (result.data?.allReady || result.data?.status === 'ready') {
+            setOrders((currentOrders) =>
+              currentOrders.map((order) =>
+                String(order.id) === String(orderId)
+                  ? { ...order, status: 'ready' }
+                  : order,
+              ),
+            );
+
+            Toast.fire({
+              icon: 'success',
+              title: 'Semua menu selesai — order sudah Ready.',
+            });
+          }
+
+          await fetchOrders(true);
+        } catch (error) {
+          console.error('[KITCHEN_ITEM_TOGGLE_ERROR]', error);
+
+          setOrders((currentOrders) =>
+            currentOrders.map((order) =>
+              String(order.id) === String(orderId)
+                ? previousOrder
+                : order,
+            ),
+          );
+
+          Toast.fire({
+            icon: 'error',
+            title:
+              error instanceof Error
+                ? error.message
+                : 'Gagal memperbarui checklist dapur.',
+          });
+
+          void fetchOrders(true);
+        }
+      },
+      [fetchOrders, orders, slug],
     );
 
   const filteredOrders =
@@ -1394,212 +1513,134 @@ export default function KitchenDisplay() {
     >
       <KitchenTicket
         order={order}
-        onUpdateStatus={
-          executeUpdate
-        }
+        onUpdateStatus={executeUpdate}
+        onToggleItemReady={executeItemToggle}
       />
     </motion.div>
   );
 
   return (
-    <div className="h-screen w-full overflow-hidden bg-[#ecece8] font-sans text-black">
-      <div className="relative flex h-full w-full flex-col overflow-hidden">
+    <div className="h-screen w-full overflow-hidden bg-[#101410] font-sans text-white">
+      <div className="relative grid h-full grid-rows-[auto_auto_minmax(0,1fr)] overflow-hidden">
         <AnimatePresence>
           {notification && (
             <motion.div
-              initial={{
-                opacity: 0,
-                y: -24,
-                scale: 0.98,
-              }}
-              animate={{
-                opacity: 1,
-                y: 0,
-                scale: 1,
-              }}
-              exit={{
-                opacity: 0,
-                y: -16,
-              }}
-              className="absolute left-1/2 top-5 z-[60] flex min-h-14 -translate-x-1/2 items-center gap-3 rounded-2xl bg-white px-5 text-sm font-black text-black shadow-2xl ring-1 ring-black/10 sm:px-6 sm:text-base"
+              initial={{ opacity: 0, y: -24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -16 }}
+              className="absolute left-1/2 top-4 z-[70] flex min-h-14 -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-white px-5 text-sm font-black text-[#17231c] shadow-2xl sm:text-base"
             >
-              <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-black text-white">
+              <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#17231c] text-white">
                 <BellRing className="h-5 w-5 animate-bounce" />
               </span>
-
               {notification}
             </motion.div>
           )}
         </AnimatePresence>
 
-        <header className="z-30 shrink-0 bg-[#0b0b0b] text-white">
-          <div className="flex min-h-20 items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
-            <div className="flex min-w-0 items-center gap-4">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-white text-black">
+        <header className="z-30 border-b border-white/10 bg-[#101410]">
+          <div className="flex min-h-[76px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
+            <div className="flex min-w-0 items-center gap-3 sm:gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#edf2ed] text-[#17231c]">
                 <ChefHat className="h-6 w-6" />
               </div>
 
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <p className="text-xs font-bold uppercase tracking-[0.16em] text-white/35">
-                    KALOO Kitchen
+                  <p className="text-[10px] font-black uppercase tracking-[0.18em] text-white/35 sm:text-xs">
+                    KALOO KDS
                   </p>
-
-                  <span className="hidden items-center gap-1.5 rounded-full border border-emerald-400/20 bg-emerald-400/10 px-2.5 py-1 text-xs font-bold text-emerald-300 sm:inline-flex">
-                    <CircleDot className="h-3 w-3 fill-current" />
-                    LIVE
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-400/10 px-2 py-0.5 text-[10px] font-black text-emerald-300">
+                    <CircleDot className="h-2.5 w-2.5 fill-current" /> LIVE
                   </span>
                 </div>
-
-                <h1 className="mt-1 truncate text-lg font-black tracking-[-0.02em] sm:text-xl">
-                  {activeStaffName}
+                <h1 className="mt-1 truncate text-base font-black tracking-[-0.02em] sm:text-lg">
+                  Kitchen Station · {activeStaffName}
                 </h1>
               </div>
             </div>
 
-            <div className="hidden items-center gap-8 lg:flex">
-              <div className="text-right">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-white/30">
-                  {dateLabel}
-                </p>
-
-                <p className="mt-0.5 font-mono text-2xl font-black tracking-[-0.03em]">
-                  {clockLabel}
-                </p>
+            <div className="hidden min-w-0 flex-1 items-center justify-center gap-2 xl:flex">
+              <div className="flex min-w-[132px] items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-white/35">Masuk</p>
+                  <p className="mt-0.5 text-xl font-black text-[#f0b84b]">{waitingOrders.length}</p>
+                </div>
+                <BellRing className="h-5 w-5 text-[#f0b84b]" />
               </div>
 
-              <div className="h-10 w-px bg-white/10" />
-
-              <div className="min-w-28">
-                <p className="text-xs font-semibold text-white/35">
-                  Antrean aktif
-                </p>
-
-                <p className="mt-0.5 text-2xl font-black">
-                  {activeOrderCount}
-                </p>
+              <div className="flex min-w-[132px] items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-white/35">Dimasak</p>
+                  <p className="mt-0.5 text-xl font-black text-white">{preparingOrders.length}</p>
+                </div>
+                <Flame className="h-5 w-5 text-white/70" />
               </div>
 
-              <div className="min-w-28">
-                <p className="text-xs font-semibold text-white/35">
-                  Terlama
-                </p>
-
-                <p className="mt-0.5 font-mono text-2xl font-black">
-                  {oldestActiveDuration}
-                </p>
+              <div className="flex min-w-[150px] items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-2.5">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-white/35">Terlama</p>
+                  <p className="mt-0.5 font-mono text-xl font-black text-white">{oldestActiveDuration}</p>
+                </div>
+                <Clock3 className="h-5 w-5 text-white/45" />
               </div>
             </div>
 
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              <div className="hidden text-right md:block">
+                <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-white/30">{dateLabel}</p>
+                <p className="mt-0.5 font-mono text-lg font-black">{clockLabel}</p>
+              </div>
+
               <button
                 type="button"
-                onClick={() => {
-                  void fetchOrders();
-                }}
+                onClick={() => void fetchOrders()}
                 disabled={isRefetching}
                 aria-label="Muat ulang pesanan"
-                title="Muat ulang pesanan"
-                className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.06] text-white transition hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex h-11 w-11 items-center justify-center rounded-xl border border-white/10 bg-white/[0.05] text-white transition hover:bg-white/10 disabled:opacity-40"
               >
-                <RefreshCw
-                  className={`h-5 w-5 ${
-                    isRefetching
-                      ? 'animate-spin'
-                      : ''
-                  }`}
-                />
+                <RefreshCw className={`h-5 w-5 ${isRefetching ? 'animate-spin' : ''}`} />
               </button>
 
               <button
                 type="button"
-                onClick={() => {
-                  void handleLogout();
-                }}
+                onClick={() => void handleLogout()}
                 disabled={isLoggingOut}
-                aria-label="Logout dapur"
-                title="Logout dapur"
-                className="flex h-11 items-center justify-center gap-2 rounded-xl border border-white/10 bg-white px-3 text-sm font-bold text-black transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-40 sm:px-4"
+                className="flex h-11 items-center justify-center gap-2 rounded-xl bg-white px-3 text-sm font-black text-[#17231c] transition hover:bg-[#edf2ed] disabled:opacity-40 sm:px-4"
               >
-                {isLoggingOut ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : (
-                  <ArrowLeft className="h-5 w-5" />
-                )}
-
-                <span className="hidden sm:inline">
-                  Keluar
-                </span>
+                {isLoggingOut ? <Loader2 className="h-5 w-5 animate-spin" /> : <ArrowLeft className="h-5 w-5" />}
+                <span className="hidden sm:inline">Keluar</span>
               </button>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-5 border-t border-white/10 px-4 py-2.5 sm:hidden">
-            <div>
-              <p className="text-xs text-white/35">
-                Jam
-              </p>
-              <p className="font-mono text-base font-black">
-                {clockLabel}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-white/35">
-                Aktif
-              </p>
-              <p className="text-base font-black">
-                {activeOrderCount}
-              </p>
-            </div>
-
-            <div>
-              <p className="text-xs text-white/35">
-                Terlama
-              </p>
-              <p className="font-mono text-base font-black">
-                {oldestActiveDuration}
-              </p>
             </div>
           </div>
         </header>
 
-        <section className="z-20 shrink-0 border-b border-black/10 bg-white">
-          <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 lg:flex-row lg:items-center lg:justify-between lg:px-8">
-            <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#f1f1ee] p-1.5 sm:inline-grid sm:w-auto">
+        <nav className="z-20 border-b border-white/10 bg-[#171c18] px-3 py-2.5 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between gap-3">
+            <div className="grid min-w-0 flex-1 grid-cols-2 gap-1 rounded-xl bg-black/25 p-1 sm:flex sm:flex-none">
               <button
                 type="button"
-                onClick={() =>
-                  setActiveTab('active')
-                }
-                className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-black transition ${
+                onClick={() => setActiveTab('active')}
+                className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-black transition ${
                   activeTab === 'active'
-                    ? 'bg-black text-white shadow-sm'
-                    : 'text-black/45 hover:text-black'
+                    ? 'bg-white text-[#17231c]'
+                    : 'text-white/45 hover:text-white'
                 }`}
               >
                 <Flame className="h-4 w-4" />
-                Pesanan Aktif
-                <span
-                  className={`rounded-lg px-2 py-0.5 text-xs font-black ${
-                    activeTab === 'active'
-                      ? 'bg-white/15 text-white'
-                      : 'bg-black/5 text-black/45'
-                  }`}
-                >
+                Kitchen Board
+                <span className={`rounded-md px-2 py-0.5 text-xs ${activeTab === 'active' ? 'bg-[#17231c] text-white' : 'bg-white/10 text-white/50'}`}>
                   {activeOrderCount}
                 </span>
               </button>
 
               <button
                 type="button"
-                onClick={() =>
-                  setActiveTab('history')
-                }
-                className={`flex min-h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-black transition ${
+                onClick={() => setActiveTab('history')}
+                className={`flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 text-sm font-black transition ${
                   activeTab === 'history'
-                    ? 'bg-black text-white shadow-sm'
-                    : 'text-black/45 hover:text-black'
+                    ? 'bg-white text-[#17231c]'
+                    : 'text-white/45 hover:text-white'
                 }`}
               >
                 <History className="h-4 w-4" />
@@ -1607,122 +1648,71 @@ export default function KitchenDisplay() {
               </button>
             </div>
 
-            {activeTab === 'active' && (
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
-                <div className="flex min-h-11 items-center gap-3 rounded-xl border border-black/10 bg-[#fafaf8] px-4">
-                  <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-sm font-bold text-black/55">
-                      Menunggu
-                    </span>
-                    <strong className="text-lg font-black text-black">
-                      {waitingOrders.length}
-                    </strong>
-                  </div>
-                </div>
-
-                <div className="flex min-h-11 items-center gap-3 rounded-xl border border-black/10 bg-[#fafaf8] px-4">
-                  <span className="h-2.5 w-2.5 rounded-full bg-black" />
-                  <div className="flex items-baseline gap-2">
-                    <span className="text-sm font-bold text-black/55">
-                      Diproses
-                    </span>
-                    <strong className="text-lg font-black text-black">
-                      {preparingOrders.length}
-                    </strong>
-                  </div>
-                </div>
-              </div>
-            )}
+            <div className="hidden items-center gap-4 text-xs font-bold text-white/40 sm:flex xl:hidden">
+              <span>Masuk <strong className="ml-1 text-[#f0b84b]">{waitingOrders.length}</strong></span>
+              <span>Dimasak <strong className="ml-1 text-white">{preparingOrders.length}</strong></span>
+              <span>Terlama <strong className="ml-1 font-mono text-white">{oldestActiveDuration}</strong></span>
+            </div>
           </div>
-        </section>
+        </nav>
 
-        <main className="custom-scrollbar flex-1 overflow-y-auto">
-          {loading &&
-          orders.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center p-8 text-center">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-black text-white">
+        <main className="min-h-0 overflow-y-auto bg-[#101410] xl:overflow-hidden">
+          {loading && orders.length === 0 ? (
+            <div className="flex h-full min-h-[420px] flex-col items-center justify-center p-8 text-center">
+              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-white text-[#17231c]">
                 <Loader2 className="h-7 w-7 animate-spin" />
               </div>
-
-              <h2 className="mt-6 text-xl font-black">
-                Memuat antrean dapur
-              </h2>
-
-              <p className="mt-2 text-sm text-black/40">
-                Sinkronisasi pesanan sedang berjalan...
-              </p>
+              <h2 className="mt-6 text-xl font-black">Memuat Kitchen Board</h2>
+              <p className="mt-2 text-sm text-white/35">Sinkronisasi pesanan sedang berjalan...</p>
             </div>
-          ) : activeTab ===
-            'active' ? (
+          ) : activeTab === 'active' ? (
             activeOrderCount === 0 ? (
               <div className="flex h-full min-h-[420px] items-center justify-center p-6">
-                <div className="w-full max-w-xl rounded-[32px] border border-black/10 bg-white p-8 text-center shadow-sm sm:p-10">
-                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[26px] bg-black text-white">
+                <div className="w-full max-w-xl rounded-[24px] border border-white/10 bg-white/[0.04] p-8 text-center sm:p-10">
+                  <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-2xl bg-[#edf2ed] text-[#17231c]">
                     <ChefHat className="h-9 w-9" />
                   </div>
-
-                  <h2 className="mt-7 text-3xl font-black tracking-[-0.04em]">
-                    Antrean kosong
-                  </h2>
-
-                  <p className="mx-auto mt-3 max-w-sm text-base leading-7 text-black/45">
-                    Belum ada pesanan yang perlu diproses. Pesanan baru akan muncul otomatis di sini.
+                  <h2 className="mt-7 text-3xl font-black tracking-[-0.04em]">Kitchen clear.</h2>
+                  <p className="mx-auto mt-3 max-w-sm text-base leading-7 text-white/40">
+                    Belum ada pesanan yang perlu diproses. Order baru akan muncul otomatis di board ini.
                   </p>
-
-                  <div className="mt-7 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-700">
-                    <CircleDot className="h-4 w-4 fill-current" />
-                    Sinkronisasi aktif
+                  <div className="mt-7 inline-flex items-center gap-2 rounded-full bg-emerald-400/10 px-4 py-2 text-sm font-bold text-emerald-300">
+                    <CircleDot className="h-4 w-4 fill-current" /> Sinkronisasi aktif
                   </div>
                 </div>
               </div>
             ) : (
-              <div className="grid min-h-full grid-cols-1 gap-px bg-black/10 xl:grid-cols-2">
-                <section className="min-w-0 bg-[#f4f1eb]">
-                  <div className="sticky top-0 z-10 flex min-h-16 items-center justify-between border-b border-black/10 bg-[#f4f1eb]/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+              <div className="grid min-h-full xl:h-full xl:grid-cols-2 xl:divide-x xl:divide-white/10">
+                <section className="flex min-h-[420px] min-w-0 flex-col xl:min-h-0 xl:overflow-hidden">
+                  <div className="sticky top-0 z-10 flex min-h-[64px] items-center justify-between bg-[#f0b84b] px-4 text-black sm:px-5 lg:px-6 xl:static">
                     <div className="flex items-center gap-3">
-                      <span className="h-3 w-3 rounded-full bg-amber-500" />
-
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-black/10">
+                        <BellRing className="h-5 w-5" />
+                      </span>
                       <div>
-                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-black/35">
-                          Queue 01
-                        </p>
-
-                        <h2 className="text-lg font-black">
-                          Baru / Menunggu
-                        </h2>
+                        <p className="text-[10px] font-black uppercase tracking-[0.15em] opacity-55">QUEUE 01</p>
+                        <h2 className="text-lg font-black tracking-[-0.02em]">PESANAN MASUK</h2>
                       </div>
                     </div>
-
-                    <span className="flex h-9 min-w-9 items-center justify-center rounded-xl bg-amber-500 px-3 text-sm font-black text-black">
+                    <span className="flex h-10 min-w-10 items-center justify-center rounded-xl bg-black px-3 text-sm font-black text-white">
                       {waitingOrders.length}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 items-start gap-4 p-4 sm:p-6 2xl:grid-cols-2">
+                  <div className="custom-scrollbar grid flex-1 grid-cols-1 items-start gap-3 overflow-visible bg-[#181d19] p-3 sm:p-4 2xl:grid-cols-2 xl:overflow-y-auto">
                     <AnimatePresence mode="popLayout">
                       {waitingOrders.length > 0 ? (
-                        waitingOrders.map(
-                          renderTicket,
-                        )
+                        waitingOrders.map(renderTicket)
                       ) : (
                         <motion.div
-                          initial={{
-                            opacity: 0,
-                          }}
-                          animate={{
-                            opacity: 1,
-                          }}
-                          className="flex min-h-48 items-center justify-center rounded-[24px] border-2 border-dashed border-black/10 bg-white/45 p-6 text-center"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.025] p-6 text-center text-white"
                         >
                           <div>
-                            <BellRing className="mx-auto h-7 w-7 text-black/20" />
-                            <p className="mt-4 text-base font-black text-black/55">
-                              Tidak ada pesanan baru
-                            </p>
-                            <p className="mt-1 text-sm text-black/30">
-                              Queue menunggu sedang kosong.
-                            </p>
+                            <BellRing className="mx-auto h-7 w-7 text-white/20" />
+                            <p className="mt-4 text-base font-black text-white/55">Tidak ada pesanan baru</p>
+                            <p className="mt-1 text-sm text-white/25">Queue masuk sedang kosong.</p>
                           </div>
                         </motion.div>
                       )}
@@ -1730,51 +1720,36 @@ export default function KitchenDisplay() {
                   </div>
                 </section>
 
-                <section className="min-w-0 bg-[#efefec]">
-                  <div className="sticky top-0 z-10 flex min-h-16 items-center justify-between border-b border-black/10 bg-[#efefec]/95 px-4 backdrop-blur sm:px-6 lg:px-8">
+                <section className="flex min-h-[420px] min-w-0 flex-col border-t border-white/10 xl:min-h-0 xl:overflow-hidden xl:border-t-0">
+                  <div className="sticky top-0 z-10 flex min-h-[64px] items-center justify-between bg-[#26372e] px-4 text-white sm:px-5 lg:px-6 xl:static">
                     <div className="flex items-center gap-3">
-                      <span className="h-3 w-3 rounded-full bg-black" />
-
+                      <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-white/10">
+                        <Flame className="h-5 w-5" />
+                      </span>
                       <div>
-                        <p className="text-xs font-bold uppercase tracking-[0.14em] text-black/35">
-                          Queue 02
-                        </p>
-
-                        <h2 className="text-lg font-black">
-                          Sedang Diproses
-                        </h2>
+                        <p className="text-[10px] font-black uppercase tracking-[0.15em] text-white/45">QUEUE 02</p>
+                        <h2 className="text-lg font-black tracking-[-0.02em]">SEDANG DIMASAK</h2>
                       </div>
                     </div>
-
-                    <span className="flex h-9 min-w-9 items-center justify-center rounded-xl bg-black px-3 text-sm font-black text-white">
+                    <span className="flex h-10 min-w-10 items-center justify-center rounded-xl bg-white px-3 text-sm font-black text-[#17231c]">
                       {preparingOrders.length}
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-1 items-start gap-4 p-4 sm:p-6 2xl:grid-cols-2">
+                  <div className="custom-scrollbar grid flex-1 grid-cols-1 items-start gap-3 overflow-visible bg-[#101410] p-3 sm:p-4 2xl:grid-cols-2 xl:overflow-y-auto">
                     <AnimatePresence mode="popLayout">
                       {preparingOrders.length > 0 ? (
-                        preparingOrders.map(
-                          renderTicket,
-                        )
+                        preparingOrders.map(renderTicket)
                       ) : (
                         <motion.div
-                          initial={{
-                            opacity: 0,
-                          }}
-                          animate={{
-                            opacity: 1,
-                          }}
-                          className="flex min-h-48 items-center justify-center rounded-[24px] border-2 border-dashed border-black/10 bg-white/45 p-6 text-center"
+                          initial={{ opacity: 0 }}
+                          animate={{ opacity: 1 }}
+                          className="flex min-h-48 items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.025] p-6 text-center text-white"
                         >
                           <div>
-                            <Clock3 className="mx-auto h-7 w-7 text-black/20" />
-                            <p className="mt-4 text-base font-black text-black/55">
-                              Belum ada yang diproses
-                            </p>
-                            <p className="mt-1 text-sm text-black/30">
-                              Mulai pesanan dari queue sebelah kiri.
-                            </p>
+                            <Clock3 className="mx-auto h-7 w-7 text-white/20" />
+                            <p className="mt-4 text-base font-black text-white/55">Belum ada yang dimasak</p>
+                            <p className="mt-1 text-sm text-white/25">Mulai order dari queue sebelah kiri.</p>
                           </div>
                         </motion.div>
                       )}
@@ -1783,47 +1758,26 @@ export default function KitchenDisplay() {
                 </section>
               </div>
             )
-          ) : filteredOrders.length ===
-            0 ? (
+          ) : filteredOrders.length === 0 ? (
             <div className="flex h-full min-h-[420px] items-center justify-center p-6">
-              <div className="w-full max-w-xl rounded-[32px] border border-black/10 bg-white p-8 text-center shadow-sm sm:p-10">
-                <div className="mx-auto flex h-20 w-20 items-center justify-center rounded-[26px] bg-[#f1f1ee] text-black/35">
-                  <History className="h-9 w-9" />
-                </div>
-
-                <h2 className="mt-7 text-3xl font-black tracking-[-0.04em]">
-                  Riwayat masih kosong
-                </h2>
-
-                <p className="mt-3 text-base text-black/45">
-                  Pesanan Ready, Completed, atau Cancelled akan tampil di sini.
-                </p>
+              <div className="w-full max-w-xl rounded-[24px] border border-white/10 bg-white/[0.04] p-8 text-center sm:p-10">
+                <History className="mx-auto h-10 w-10 text-white/20" />
+                <h2 className="mt-6 text-3xl font-black tracking-[-0.04em]">Riwayat masih kosong</h2>
+                <p className="mt-3 text-base text-white/35">Pesanan Ready, Completed, atau Cancelled akan tampil di sini.</p>
               </div>
             </div>
           ) : (
-            <section className="p-4 sm:p-6 lg:p-8">
+            <section className="h-full overflow-y-auto p-4 sm:p-6 lg:p-8">
               <div className="mb-5 flex items-end justify-between gap-4">
                 <div>
-                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-black/35">
-                    Riwayat Kitchen
-                  </p>
-
-                  <h2 className="mt-1 text-2xl font-black tracking-[-0.03em]">
-                    Pesanan sebelumnya
-                  </h2>
+                  <p className="text-xs font-bold uppercase tracking-[0.14em] text-white/30">Riwayat Kitchen</p>
+                  <h2 className="mt-1 text-2xl font-black tracking-[-0.03em]">Pesanan sebelumnya</h2>
                 </div>
-
-                <p className="text-sm font-bold text-black/40">
-                  {filteredOrders.length} pesanan
-                </p>
+                <p className="text-sm font-bold text-white/35">{filteredOrders.length} pesanan</p>
               </div>
 
-              <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-                <AnimatePresence mode="popLayout">
-                  {filteredOrders.map(
-                    renderTicket,
-                  )}
-                </AnimatePresence>
+              <div className="grid grid-cols-1 items-start gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+                <AnimatePresence mode="popLayout">{filteredOrders.map(renderTicket)}</AnimatePresence>
               </div>
             </section>
           )}

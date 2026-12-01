@@ -269,7 +269,7 @@ export async function GET(request: Request) {
         : null;
 
     const cookieStore = await cookies();
-    const token = cookieStore.get('ekasir_session')?.value;
+    const token = cookieStore.get('kaloopos')?.value;
 
     if (!token) {
       return NextResponse.json(

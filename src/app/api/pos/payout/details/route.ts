@@ -206,7 +206,7 @@ function parseStoredAddons(
  * GET /api/pos/payout/details?slug=...
  * ==========================================================
  *
- * Endpoint read-only untuk audit seluruh riwayat dana QRIS:
+ * Endpoint read-only untuk audit seluruh transaksi QRIS + tunai yang terkait settlement:
  * - belum dicairkan
  * - sudah masuk batch pencairan
  * - pending
@@ -228,7 +228,7 @@ function parseStoredAddons(
  *
  * Scope transaksi:
  * - tenant/session sesuai
- * - payment_method = qris
+ * - payment_method = qris / cash
  * - payment_status = 2 / lunas
  * - tidak soft-delete
  *
@@ -302,9 +302,12 @@ export async function GET(
         session.mitraId,
       ),
 
-      eq(
+      inArray(
         orders.payment_method,
-        'qris',
+        [
+          'qris',
+          'cash',
+        ],
       ),
 
       eq(
@@ -372,6 +375,9 @@ export async function GET(
 
           issuer:
             orders.issuer,
+
+          paymentMethod:
+            orders.payment_method,
 
           subtotal:
             orders.total_price,
@@ -745,6 +751,14 @@ export async function GET(
               ) ||
               null,
 
+            paymentMethod:
+              normalizeString(
+                order.paymentMethod,
+              ).toLowerCase() ===
+              'cash'
+                ? 'cash'
+                : 'qris',
+
             isCashouted:
               Boolean(
                 order.isCashouted,
@@ -841,12 +855,25 @@ export async function GET(
                * karena inclusive pricing dapat membuat formulanya
                * berbeda. Gross selalu memakai stored final total.
                */
+              /**
+               * Dampak order terhadap settlement:
+               *
+               * QRIS:
+               *   gross - platform fee
+               *
+               * CASH:
+               *   gross sudah diterima langsung oleh outlet,
+               *   sehingga hanya platform fee yang mengurangi
+               *   saldo QRIS saat cashout.
+               */
               netPayout:
-                Math.max(
-                  0,
-                  gross -
+                normalizeString(
+                  order.paymentMethod,
+                ).toLowerCase() ===
+                'cash'
+                  ? -platformFee
+                  : gross -
                     platformFee,
-                ),
             },
 
             itemLineCount:
@@ -948,28 +975,21 @@ export async function GET(
       );
 
     const statusSummary =
-      normalizedOrders.reduce<
-        Record<
-          PayoutState,
-          number
-        >
-      >(
+      normalizedOrders.reduce(
         (
           current,
           order,
         ) => {
-          const payoutState =
-            order.payoutState;
-
-          if (
-            isPayoutState(
-              payoutState,
-            )
-          ) {
-            current[
-              payoutState
-            ] += 1;
-          }
+          current[
+            order.payoutState
+          ] =
+            (
+              current[
+                order.payoutState
+              ] ??
+              0
+            ) +
+            1;
 
           return current;
         },
@@ -988,7 +1008,14 @@ export async function GET(
 
           cashouted:
             0,
-        },
+        } as Record<
+          | 'eligible'
+          | 'pending'
+          | 'approved'
+          | 'rejected'
+          | 'cashouted',
+          number
+        >,
       );
 
     /**
@@ -1125,29 +1152,4 @@ export async function GET(
       'PAYOUT_DETAILS_FETCH_FAILED',
     );
   }
-}
-
-type PayoutState =
-  | 'eligible'
-  | 'pending'
-  | 'approved'
-  | 'rejected'
-  | 'cashouted';
-
-function isPayoutState(
-  value:
-    unknown,
-): value is PayoutState {
-  return (
-    value ===
-      'eligible' ||
-    value ===
-      'pending' ||
-    value ===
-      'approved' ||
-    value ===
-      'rejected' ||
-    value ===
-      'cashouted'
-  );
 }

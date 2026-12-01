@@ -10,8 +10,10 @@ import {
   branches,
   coupon,
   couponBranches,
+  couponClaims,
   couponUsages, // 🔴 Pastikan ini di-import dari schema
   mitra,
+  orders,
   users,
 } from '@/db/schema';
 
@@ -123,6 +125,30 @@ export async function GET(request: Request) {
 
     // 5. VALIDASI WAKTU DAN KUOTA
     const now = new Date();
+
+    if (couponExists.is_active === false || Number(couponExists.is_active) === 0) {
+      return NextResponse.json(
+        { success: false, message: 'Promo sedang tidak aktif.' },
+        { status: 400 },
+      );
+    }
+
+    const activeDays = Array.isArray(couponExists.active_days)
+      ? couponExists.active_days.map(Number)
+      : [];
+    if (activeDays.length > 0 && !activeDays.includes(now.getDay())) {
+      return NextResponse.json(
+        { success: false, message: 'Promo tidak berlaku pada hari ini.' },
+        { status: 400 },
+      );
+    }
+
+    if (couponExists.promo_application === 'automatic') {
+      return NextResponse.json(
+        { success: false, message: 'Promo ini diterapkan otomatis dan tidak memerlukan kode.' },
+        { status: 400 },
+      );
+    }
     
     // Cek apakah promo belum dimulai
     if (couponExists.start_date && new Date(couponExists.start_date) > now) {
@@ -141,21 +167,36 @@ export async function GET(request: Request) {
     }
 
     // ==========================================
-    // PROTEKSI VOUCHER KLAIM (TARGETED)
+    // PROTEKSI CLAIMABLE VOUCHER BERBASIS OWNERSHIP RECORD
     // ==========================================
     if (couponExists.is_claimable) {
-      // Jika belum diklaim siapapun, tolak
-      if (couponExists.claimed_by_user_id === null) {
-         return NextResponse.json(
-          { success: false, message: 'Voucher ini harus diklaim terlebih dahulu di menu Profil Anda.' },
-          { status: 403 },
+      if (!authenticatedUserId) {
+        return NextResponse.json(
+          { success: false, message: 'Voucher membutuhkan login customer.', code: 'MEMBER_LOGIN_REQUIRED' },
+          { status: 401 },
         );
       }
 
-      // Jika yang memakai bukan pemiliknya, tolak
-      if (couponExists.claimed_by_user_id !== authenticatedUserId) {
-         return NextResponse.json(
-          { success: false, message: 'Kupon tidak valid atau ini adalah milik akun pengguna lain.' },
+      const claims = await db
+        .select({ id: couponClaims.id, validFrom: couponClaims.valid_from, validUntil: couponClaims.valid_until })
+        .from(couponClaims)
+        .where(
+          and(
+            eq(couponClaims.coupon_id, couponExists.id),
+            eq(couponClaims.mitra_id, foundMitra.id),
+            eq(couponClaims.user_id, authenticatedUserId),
+            eq(couponClaims.status, 'active'),
+          ),
+        );
+
+      const activeClaim = claims.find((claim) =>
+        (!claim.validFrom || new Date(claim.validFrom) <= now) &&
+        (!claim.validUntil || new Date(claim.validUntil) >= now),
+      );
+
+      if (!activeClaim) {
+        return NextResponse.json(
+          { success: false, message: 'Voucher belum diklaim, sudah kedaluwarsa, atau bukan milik akun ini.' },
           { status: 403 },
         );
       }
@@ -197,11 +238,40 @@ export async function GET(request: Request) {
       );
     }
 
-    // 7. VALIDASI LIMITASI PENGGUNAAN PER USER (DIPERBAIKI)
+    if (validCoupon.first_order_only) {
+      if (!authenticatedUserId) {
+        return NextResponse.json(
+          { success: false, message: 'Promo first order membutuhkan login customer.', code: 'MEMBER_LOGIN_REQUIRED' },
+          { status: 401 },
+        );
+      }
+
+      const [paidOrder] = await db
+        .select({ id: orders.id })
+        .from(orders)
+        .where(
+          and(
+            eq(orders.mitra_id, foundMitra.id),
+            eq(orders.user_id, authenticatedUserId),
+            eq(orders.payment_status, '2'),
+            isNull(orders.deletedAt),
+          ),
+        )
+        .limit(1);
+
+      if (paidOrder) {
+        return NextResponse.json(
+          { success: false, message: 'Promo ini hanya berlaku untuk order pertama.' },
+          { status: 400 },
+        );
+      }
+    }
+
+    // 7. VALIDASI LIMITASI PENGGUNAAN PER USER
     const couponData = validCoupon as any; 
     
     // 🔴 KUNCI PERBAIKAN: Paksa limit = 1 jika ini adalah voucher klaim unik
-    const maxUsePerUser = validCoupon.is_claimable ? 1 : Number(couponData.max_use_per_user || 0);
+    const maxUsePerUser = validCoupon.is_claimable ? 0 : Number(couponData.max_use_per_user || 0);
     const dailyLimit = Number(couponData.daily_user_limit || 0);
     const monthlyLimit = Number(couponData.monthly_user_limit || 0);
     const yearlyLimit = Number(couponData.yearly_user_limit || 0);
@@ -283,14 +353,24 @@ export async function GET(request: Request) {
     return NextResponse.json({
       success: true,
       data: {
+        ...validCoupon,
         id: validCoupon.id,
         code: validCoupon.coupon_code,
+        coupon_code: validCoupon.coupon_code,
         discountRate: Number(validCoupon.discount_rate) || 0,
         discountPrice: Number(validCoupon.discount_price) || 0,
         min_purchase: Number(couponData.min_purchase) || 0,
         max_discount: Number(couponData.max_discount) || 0,
         is_auto_apply: Boolean(couponData.is_auto_apply === true || Number(couponData.is_auto_apply) === 1),
         applicable_items: couponData.applicable_items || [],
+        target_product_ids: couponData.target_product_ids || [],
+        target_category_ids: couponData.target_category_ids || [],
+        excluded_product_ids: couponData.excluded_product_ids || [],
+        excluded_category_ids: couponData.excluded_category_ids || [],
+        target_variant_ids: couponData.target_variant_ids || [],
+        required_items: couponData.required_items || [],
+        reward_items: couponData.reward_items || [],
+        active_days: couponData.active_days || [],
         isMemberOnly,
         isAuthenticatedMember,
         authenticatedUserId,

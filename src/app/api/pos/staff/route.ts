@@ -7,12 +7,13 @@ import {
   eq,
   inArray,
   isNull,
+  ne,
 } from 'drizzle-orm';
 import crypto from 'crypto';
 import bcrypt from 'bcryptjs';
 
 import { db } from '@/db';
-import { mitra, users } from '@/db/schema';
+import { branches, mitra, users } from '@/db/schema';
 import { generateUniqueMemberId } from '@/lib/member/memberId';
 
 export const dynamic = 'force-dynamic';
@@ -29,7 +30,6 @@ const SECRET_KEY = new TextEncoder().encode(
 );
 
 const STAFF_ROLES = ['Owner', 'Cashier', 'Kitchen'] as const;
-
 type StaffRole = (typeof STAFF_ROLES)[number];
 
 type AuthPayload = JWTPayload & {
@@ -48,11 +48,9 @@ type CreateStaffBody = {
   branch_id?: unknown;
 };
 
-type UpdateStaffBody = {
+type UpdateStaffBody = CreateStaffBody & {
   id?: unknown;
   action?: unknown;
-  branchId?: unknown;
-  branch_id?: unknown;
 };
 
 function jsonError(
@@ -62,14 +60,7 @@ function jsonError(
   details: unknown = null,
 ) {
   return NextResponse.json(
-    {
-      success: false,
-      message,
-      error: {
-        code,
-        details,
-      },
-    },
+    { success: false, message, error: { code, details } },
     { status },
   );
 }
@@ -83,58 +74,28 @@ function normalizeRole(value: unknown): string {
 }
 
 function toPositiveInteger(value: unknown): number | null {
-  if (
-    value === null ||
-    value === undefined ||
-    value === ''
-  ) {
-    return null;
-  }
-
+  if (value === null || value === undefined || value === '') return null;
   const parsed = Number(value);
-
-  if (!Number.isInteger(parsed) || parsed <= 0) {
-    return null;
-  }
-
-  return parsed;
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
 }
 
 function normalizeStaffRole(value: unknown): StaffRole | null {
   const role = normalizeRole(value);
-
-  switch (role) {
-    case 'owner':
-      return 'Owner';
-
-    case 'cashier':
-      return 'Cashier';
-
-    case 'kitchen':
-      return 'Kitchen';
-
-    default:
-      return null;
-  }
+  if (role === 'owner') return 'Owner';
+  if (role === 'cashier') return 'Cashier';
+  if (role === 'kitchen') return 'Kitchen';
+  return null;
 }
 
 function isAuthorizedStaffManager(payload: AuthPayload | null): boolean {
-  if (!payload) {
-    return false;
-  }
-
-  const role = normalizeRole(payload.role);
-
-  return ['owner', 'admin'].includes(role);
+  if (!payload) return false;
+  return ['owner', 'admin'].includes(normalizeRole(payload.role));
 }
 
 async function getAuthPayload(): Promise<AuthPayload | null> {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
-
-  if (!token) {
-    return null;
-  }
+  const token = cookieStore.get('kaloopos')?.value;
+  if (!token) return null;
 
   try {
     const verified = await jwtVerify(token, SECRET_KEY);
@@ -145,22 +106,9 @@ async function getAuthPayload(): Promise<AuthPayload | null> {
   }
 }
 
-/**
- * Admin utama ditentukan sebagai:
- * - role Owner
- * - branch_id NULL
- * - owner paling awal pada mitra tersebut
- *
- * Idealnya nanti tambahkan kolom khusus:
- * users.is_primary_admin BOOLEAN
- */
-async function getPrimaryAdminId(
-  mitraId: number,
-): Promise<number | null> {
+async function getPrimaryAdminId(mitraId: number): Promise<number | null> {
   const [primaryAdmin] = await db
-    .select({
-      id: users.id,
-    })
+    .select({ id: users.id })
     .from(users)
     .where(
       and(
@@ -170,19 +118,13 @@ async function getPrimaryAdminId(
         isNull(users.deletedAt),
       ),
     )
-    .orderBy(
-      asc(users.createdAt),
-      asc(users.id),
-    )
+    .orderBy(asc(users.createdAt), asc(users.id))
     .limit(1);
 
   return primaryAdmin?.id ?? null;
 }
 
-async function getTargetStaff(
-  staffId: number,
-  mitraId: number,
-) {
+async function getTargetStaff(staffId: number, mitraId: number) {
   const [staff] = await db
     .select({
       id: users.id,
@@ -191,7 +133,10 @@ async function getTargetStaff(
       role: users.role,
       name: users.name,
       email: users.email,
-      deletedAt: users.deletedAt,
+      token: users.token,
+      createdAt: users.createdAt,
+      loginAt: users.login_at,
+      isLogin: users.is_login,
     })
     .from(users)
     .where(
@@ -206,41 +151,42 @@ async function getTargetStaff(
   return staff ?? null;
 }
 
-/**
- * GET /api/pos/staff
- *
- * Owner/admin pusat:
- * - dapat melihat semua staf dalam satu mitra.
- *
- * Owner/admin cabang:
- * - hanya dapat melihat staf pada cabangnya.
- */
+async function ensureBranchBelongsToMitra(branchId: number, mitraId: number) {
+  const [branch] = await db
+    .select({ id: branches.id, name: branches.name })
+    .from(branches)
+    .where(
+      and(
+        eq(branches.id, branchId),
+        eq(branches.mitra_id, mitraId),
+        isNull(branches.deletedAt),
+      ),
+    )
+    .limit(1);
+
+  return branch ?? null;
+}
+
+function parseRequestedBranch(body: Pick<UpdateStaffBody, 'branchId' | 'branch_id'>) {
+  const raw = body.branchId ?? body.branch_id;
+  const explicitlyAllBranches = raw === null || raw === '' || raw === undefined;
+  const branchId = explicitlyAllBranches ? null : toPositiveInteger(raw);
+  return { raw, explicitlyAllBranches, branchId };
+}
+
 export async function GET(): Promise<Response> {
   try {
     const payload = await getAuthPayload();
-
     if (!isAuthorizedStaffManager(payload)) {
-      return jsonError(
-        401,
-        'Anda tidak memiliki akses ke manajemen karyawan.',
-        'UNAUTHORIZED',
-      );
+      return jsonError(401, 'Anda tidak memiliki akses ke manajemen karyawan.', 'UNAUTHORIZED');
     }
 
     const mitraId = toPositiveInteger(payload?.mitraId);
-
     if (!mitraId) {
-      return jsonError(
-        401,
-        'Data mitra pada sesi tidak valid.',
-        'INVALID_MITRA_SESSION',
-      );
+      return jsonError(401, 'Data mitra pada sesi tidak valid.', 'INVALID_MITRA_SESSION');
     }
 
-    const requesterBranchId = toPositiveInteger(
-      payload?.branchId,
-    );
-
+    const requesterBranchId = toPositiveInteger(payload?.branchId);
     const primaryAdminId = await getPrimaryAdminId(mitraId);
 
     const conditions = [
@@ -249,14 +195,8 @@ export async function GET(): Promise<Response> {
       inArray(users.role, [...STAFF_ROLES]),
     ];
 
-    /*
-     * Admin cabang hanya melihat staf pada cabangnya.
-     * Admin pusat dengan branchId null melihat semua staf.
-     */
     if (requesterBranchId !== null) {
-      conditions.push(
-        eq(users.branch_id, requesterBranchId),
-      );
+      conditions.push(eq(users.branch_id, requesterBranchId));
     }
 
     const staffRows = await db
@@ -268,38 +208,40 @@ export async function GET(): Promise<Response> {
         role: users.role,
         memberId: users.memberId,
         branchId: users.branch_id,
+        branchName: branches.name,
+        branchSlug: branches.branch_slug,
         createdAt: users.createdAt,
         updatedAt: users.updatedAt,
         isLogin: users.is_login,
         loginAt: users.login_at,
       })
       .from(users)
+      .leftJoin(
+        branches,
+        and(
+          eq(users.branch_id, branches.id),
+          eq(branches.mitra_id, mitraId),
+          isNull(branches.deletedAt),
+        ),
+      )
       .where(and(...conditions))
-      .orderBy(
-        asc(users.createdAt),
-        asc(users.id),
-      );
+      .orderBy(asc(users.createdAt), asc(users.id));
 
     const data = staffRows.map((staff) => ({
       ...staff,
-
-      branch_id:
-        staff.branchId ?? null,
-
-      member_id:
-        staff.memberId ?? null,
-
-      isPrimaryAdmin:
-        staff.id === primaryAdminId,
-
-      is_primary_admin:
-        staff.id === primaryAdminId,
-
-      canChangeBranch:
-        staff.id !== primaryAdminId,
-
-      canDelete:
-        staff.id !== primaryAdminId,
+      branch_id: staff.branchId ?? null,
+      branch_name: staff.branchName ?? null,
+      branch_slug: staff.branchSlug ?? null,
+      member_id: staff.memberId ?? null,
+      is_login: staff.isLogin,
+      login_at: staff.loginAt,
+      created_at: staff.createdAt,
+      updated_at: staff.updatedAt,
+      isPrimaryAdmin: staff.id === primaryAdminId,
+      is_primary_admin: staff.id === primaryAdminId,
+      canChangeBranch: staff.id !== primaryAdminId,
+      canDelete: staff.id !== primaryAdminId,
+      canResetCredential: staff.id !== primaryAdminId,
     }));
 
     return NextResponse.json({
@@ -307,189 +249,94 @@ export async function GET(): Promise<Response> {
       data,
       meta: {
         requesterBranchId,
-        requester_branch_id:
-          requesterBranchId,
-        isCentralAdmin:
-          requesterBranchId === null,
-        is_central_admin:
-          requesterBranchId === null,
+        requester_branch_id: requesterBranchId,
+        isCentralAdmin: requesterBranchId === null,
+        is_central_admin: requesterBranchId === null,
       },
     });
   } catch (error) {
     console.error('[GET_STAFF_ERROR]', error);
-
     return jsonError(
       500,
       'Gagal mengambil data karyawan.',
       'INTERNAL_SERVER_ERROR',
       process.env.NODE_ENV === 'development'
-        ? {
-            message:
-              error instanceof Error
-                ? error.message
-                : String(error),
-          }
+        ? { message: error instanceof Error ? error.message : String(error) }
         : null,
     );
   }
 }
 
-/**
- * POST /api/pos/staff
- *
- * Body:
- * {
- *   "name": "Budi",
- *   "email": "budi@example.com",
- *   "role": "Cashier",
- *   "branchId": 2
- * }
- */
-export async function POST(
-  request: Request,
-): Promise<Response> {
+export async function POST(request: Request): Promise<Response> {
   try {
     const payload = await getAuthPayload();
-
     if (!isAuthorizedStaffManager(payload)) {
-      return jsonError(
-        401,
-        'Anda tidak memiliki akses untuk menambahkan karyawan.',
-        'UNAUTHORIZED',
-      );
+      return jsonError(401, 'Anda tidak memiliki akses untuk menambahkan karyawan.', 'UNAUTHORIZED');
     }
 
     const mitraId = toPositiveInteger(payload?.mitraId);
-    const requesterBranchId = toPositiveInteger(
-      payload?.branchId,
-    );
-
+    const requesterBranchId = toPositiveInteger(payload?.branchId);
     if (!mitraId) {
-      return jsonError(
-        401,
-        'Data mitra pada sesi tidak valid.',
-        'INVALID_MITRA_SESSION',
-      );
+      return jsonError(401, 'Data mitra pada sesi tidak valid.', 'INVALID_MITRA_SESSION');
     }
 
     let body: CreateStaffBody;
-
     try {
       body = (await request.json()) as CreateStaffBody;
     } catch {
-      return jsonError(
-        400,
-        'Request body harus berupa JSON yang valid.',
-        'INVALID_JSON',
-      );
+      return jsonError(400, 'Request body harus berupa JSON yang valid.', 'INVALID_JSON');
     }
 
     const name = normalizeString(body.name);
     const email = normalizeString(body.email).toLowerCase();
     const role = normalizeStaffRole(body.role);
-
-    const requestedBranchId = toPositiveInteger(
-      body.branchId ?? body.branch_id,
-    );
+    const requestedBranchId = toPositiveInteger(body.branchId ?? body.branch_id);
 
     if (!name || !email) {
-      return jsonError(
-        400,
-        'Nama dan email wajib diisi.',
-        'VALIDATION_ERROR',
-      );
+      return jsonError(400, 'Nama dan email wajib diisi.', 'VALIDATION_ERROR');
     }
-
     if (!role) {
-      return jsonError(
-        400,
-        'Role tidak valid.',
-        'INVALID_ROLE',
-        {
-          allowedRoles: STAFF_ROLES,
-        },
-      );
+      return jsonError(400, 'Role tidak valid.', 'INVALID_ROLE', { allowedRoles: STAFF_ROLES });
     }
-
-    /*
-     * Admin cabang tidak boleh membuat staf di cabang lain
-     * atau memberikan akses semua cabang.
-     */
-    const finalBranchId =
-      requesterBranchId !== null
-        ? requesterBranchId
-        : requestedBranchId;
-
-    /*
-     * Owner tambahan juga tetap boleh diberi cabang.
-     * Hanya admin utama yang otomatis branch_id NULL.
-     */
+    if (requesterBranchId !== null && role === 'Owner') {
+      return jsonError(403, 'Admin cabang tidak dapat membuat akun Owner.', 'ROLE_ACCESS_DENIED');
+    }
     if (
       requesterBranchId !== null &&
       requestedBranchId !== null &&
       requestedBranchId !== requesterBranchId
     ) {
-      return jsonError(
-        403,
-        'Anda hanya dapat membuat staf untuk cabang Anda sendiri.',
-        'BRANCH_ACCESS_DENIED',
-      );
+      return jsonError(403, 'Anda hanya dapat membuat staf untuk cabang Anda sendiri.', 'BRANCH_ACCESS_DENIED');
+    }
+
+    const finalBranchId = requesterBranchId !== null ? requesterBranchId : requestedBranchId;
+    if (finalBranchId !== null) {
+      const branch = await ensureBranchBelongsToMitra(finalBranchId, mitraId);
+      if (!branch) return jsonError(400, 'Cabang tidak valid.', 'INVALID_BRANCH_ID');
     }
 
     const [existingEmail] = await db
-      .select({
-        id: users.id,
-      })
+      .select({ id: users.id })
       .from(users)
-      .where(
-        and(
-          eq(users.email, email),
-          isNull(users.deletedAt),
-        ),
-      )
+      .where(and(eq(users.email, email), isNull(users.deletedAt)))
       .limit(1);
 
     if (existingEmail) {
-      return jsonError(
-        409,
-        'Email sudah digunakan oleh akun lain.',
-        'EMAIL_ALREADY_EXISTS',
-      );
+      return jsonError(409, 'Email sudah digunakan oleh akun lain.', 'EMAIL_ALREADY_EXISTS');
     }
 
     const [currentMitra] = await db
-      .select({
-        id: mitra.id,
-        name: mitra.mitra_name,
-      })
+      .select({ id: mitra.id, name: mitra.mitra_name })
       .from(mitra)
       .where(eq(mitra.id, mitraId))
       .limit(1);
 
-    if (!currentMitra) {
-      return jsonError(
-        404,
-        'Mitra tidak ditemukan.',
-        'MITRA_NOT_FOUND',
-      );
-    }
+    if (!currentMitra) return jsonError(404, 'Mitra tidak ditemukan.', 'MITRA_NOT_FOUND');
 
     const generatedToken = crypto.randomUUID();
-
-    const rawPassword =
-      email.split('@')[0] ||
-      crypto.randomBytes(4).toString('hex');
-
-    const hashedPassword = await bcrypt.hash(
-      rawPassword,
-      10,
-    );
-
-    const memberId = await generateUniqueMemberId(
-      db,
-      currentMitra.name,
-    );
-
+    const rawPassword = String(crypto.randomInt(100000, 1000000));
+    const hashedPassword = await bcrypt.hash(rawPassword, 10);
+    const memberId = await generateUniqueMemberId(db, currentMitra.name);
     const now = new Date();
 
     await db.insert(users).values({
@@ -506,391 +353,278 @@ export async function POST(
       updatedAt: now,
     });
 
+    const [created] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), eq(users.mitra_id, mitraId), isNull(users.deletedAt)))
+      .limit(1);
+
     return NextResponse.json(
       {
         success: true,
         message: 'Karyawan berhasil ditambahkan.',
         data: {
+          id: created?.id,
           name,
           email,
           role,
-
-          token:
-            generatedToken,
-
+          token: generatedToken,
           memberId,
-          member_id:
-            memberId,
-
-          branchId:
-            finalBranchId,
-
-          branch_id:
-            finalBranchId,
-
-          defaultPassword:
-            rawPassword,
-
-          isPrimaryAdmin:
-            false,
-
-          is_primary_admin:
-            false,
+          member_id: memberId,
+          branchId: finalBranchId,
+          branch_id: finalBranchId,
+          defaultPassword: rawPassword,
+          isLogin: false,
+          is_login: false,
+          createdAt: now,
+          created_at: now,
+          isPrimaryAdmin: false,
+          is_primary_admin: false,
         },
       },
       { status: 201 },
     );
   } catch (error) {
     console.error('[POST_STAFF_ERROR]', error);
-
     return jsonError(
       500,
       'Gagal membuat staf. Pastikan email belum digunakan.',
       'INTERNAL_SERVER_ERROR',
       process.env.NODE_ENV === 'development'
-        ? {
-            message:
-              error instanceof Error
-                ? error.message
-                : String(error),
-          }
+        ? { message: error instanceof Error ? error.message : String(error) }
         : null,
     );
   }
 }
 
-/**
- * PATCH /api/pos/staff
- *
- * Body:
- * {
- *   "id": 12,
- *   "action": "update-branch",
- *   "branchId": 2
- * }
- *
- * Untuk semua cabang:
- * {
- *   "id": 12,
- *   "action": "update-branch",
- *   "branchId": null
- * }
- */
-export async function PATCH(
-  request: Request,
-): Promise<Response> {
+export async function PATCH(request: Request): Promise<Response> {
   try {
     const payload = await getAuthPayload();
-
     if (!isAuthorizedStaffManager(payload)) {
-      return jsonError(
-        401,
-        'Anda tidak memiliki akses untuk mengubah karyawan.',
-        'UNAUTHORIZED',
-      );
+      return jsonError(401, 'Anda tidak memiliki akses untuk mengubah karyawan.', 'UNAUTHORIZED');
     }
 
     const mitraId = toPositiveInteger(payload?.mitraId);
-    const requesterBranchId = toPositiveInteger(
-      payload?.branchId,
-    );
-
+    const requesterBranchId = toPositiveInteger(payload?.branchId);
     if (!mitraId) {
-      return jsonError(
-        401,
-        'Data mitra pada sesi tidak valid.',
-        'INVALID_MITRA_SESSION',
-      );
+      return jsonError(401, 'Data mitra pada sesi tidak valid.', 'INVALID_MITRA_SESSION');
     }
 
     let body: UpdateStaffBody;
-
     try {
       body = (await request.json()) as UpdateStaffBody;
     } catch {
-      return jsonError(
-        400,
-        'Request body harus berupa JSON yang valid.',
-        'INVALID_JSON',
-      );
+      return jsonError(400, 'Request body harus berupa JSON yang valid.', 'INVALID_JSON');
     }
 
     const staffId = toPositiveInteger(body.id);
-    const action = normalizeString(body.action);
+    const action = normalizeString(body.action) || 'update-staff';
+    if (!staffId) return jsonError(400, 'ID karyawan wajib diisi.', 'STAFF_ID_REQUIRED');
 
-    if (!staffId) {
-      return jsonError(
-        400,
-        'ID karyawan wajib diisi.',
-        'STAFF_ID_REQUIRED',
-      );
-    }
+    const targetStaff = await getTargetStaff(staffId, mitraId);
+    if (!targetStaff) return jsonError(404, 'Karyawan tidak ditemukan.', 'STAFF_NOT_FOUND');
 
-    if (action !== 'update-branch') {
-      return jsonError(
-        400,
-        'Action tidak didukung.',
-        'INVALID_ACTION',
-        {
-          supportedActions: ['update-branch'],
-        },
-      );
-    }
-
-    const targetStaff = await getTargetStaff(
-      staffId,
-      mitraId,
-    );
-
-    if (!targetStaff) {
-      return jsonError(
-        404,
-        'Karyawan tidak ditemukan.',
-        'STAFF_NOT_FOUND',
-      );
+    if (requesterBranchId !== null && targetStaff.branchId !== requesterBranchId) {
+      return jsonError(403, 'Anda tidak dapat mengubah staf dari cabang lain.', 'TARGET_BRANCH_ACCESS_DENIED');
     }
 
     const primaryAdminId = await getPrimaryAdminId(mitraId);
+    const isPrimary = staffId === primaryAdminId;
 
-    if (staffId === primaryAdminId) {
-      return jsonError(
-        403,
-        'Cabang admin utama tidak dapat diubah.',
-        'PRIMARY_ADMIN_PROTECTED',
-      );
-    }
-
-    const requestedBranchValue =
-      body.branchId ?? body.branch_id;
-
-    const requestedBranchId =
-      toPositiveInteger(requestedBranchValue);
-
-    /*
-     * Nilai null berarti akses semua cabang.
-     * Nilai bukan null tetapi tidak valid harus ditolak.
-     */
-    const explicitlyNull =
-      requestedBranchValue === null ||
-      requestedBranchValue === '';
-
-    if (
-      !explicitlyNull &&
-      requestedBranchId === null
-    ) {
-      return jsonError(
-        400,
-        'ID cabang tidak valid.',
-        'INVALID_BRANCH_ID',
-      );
-    }
-
-    /*
-     * Admin cabang:
-     * - hanya dapat mengatur staf pada cabangnya;
-     * - tidak boleh memberi akses semua cabang;
-     * - tidak boleh memindah staf ke cabang lain.
-     */
-    if (requesterBranchId !== null) {
-      if (targetStaff.branchId !== requesterBranchId) {
-        return jsonError(
-          403,
-          'Anda tidak dapat mengubah staf dari cabang lain.',
-          'TARGET_BRANCH_ACCESS_DENIED',
-        );
+    if (action === 'reset-credential') {
+      if (isPrimary) {
+        return jsonError(403, 'Credential admin utama tidak dapat di-reset dari halaman staf.', 'PRIMARY_ADMIN_PROTECTED');
       }
 
+      const rawPassword = String(crypto.randomInt(100000, 1000000));
+      const token = crypto.randomUUID();
+      const hashedPassword = await bcrypt.hash(rawPassword, 10);
+
+      await db
+        .update(users)
+        .set({
+          password: hashedPassword,
+          token,
+          is_login: false,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(users.id, staffId), eq(users.mitra_id, mitraId), isNull(users.deletedAt)));
+
+      return NextResponse.json({
+        success: true,
+        message: 'Credential staf berhasil dibuat ulang. QR lama sudah tidak berlaku.',
+        data: {
+          id: staffId,
+          token,
+          defaultPassword: rawPassword,
+          isLogin: false,
+          is_login: false,
+        },
+      });
+    }
+
+    if (action === 'update-branch') {
+      if (isPrimary) {
+        return jsonError(403, 'Cabang admin utama tidak dapat diubah.', 'PRIMARY_ADMIN_PROTECTED');
+      }
+
+      const { raw, explicitlyAllBranches, branchId } = parseRequestedBranch(body);
+      if (!explicitlyAllBranches && branchId === null) {
+        return jsonError(400, 'ID cabang tidak valid.', 'INVALID_BRANCH_ID', { value: raw });
+      }
+      if (requesterBranchId !== null && branchId !== requesterBranchId) {
+        return jsonError(403, 'Anda hanya dapat menetapkan staf ke cabang Anda sendiri.', 'BRANCH_ACCESS_DENIED');
+      }
+      if (branchId !== null) {
+        const branch = await ensureBranchBelongsToMitra(branchId, mitraId);
+        if (!branch) return jsonError(400, 'Cabang tidak valid.', 'INVALID_BRANCH_ID');
+      }
+
+      await db
+        .update(users)
+        .set({ branch_id: branchId, updatedAt: new Date() })
+        .where(and(eq(users.id, staffId), eq(users.mitra_id, mitraId), isNull(users.deletedAt)));
+
+      return NextResponse.json({
+        success: true,
+        message: branchId ? 'Cabang karyawan berhasil diperbarui.' : 'Karyawan berhasil diberi akses semua cabang.',
+        data: { id: staffId, branchId, branch_id: branchId },
+      });
+    }
+
+    if (action !== 'update-staff') {
+      return jsonError(400, 'Action tidak didukung.', 'INVALID_ACTION', {
+        supportedActions: ['update-staff', 'update-branch', 'reset-credential'],
+      });
+    }
+
+    const name = normalizeString(body.name);
+    const email = normalizeString(body.email).toLowerCase();
+    const requestedRole = normalizeStaffRole(body.role);
+    const { raw, explicitlyAllBranches, branchId: requestedBranchId } = parseRequestedBranch(body);
+
+    if (!name || !email) return jsonError(400, 'Nama dan email wajib diisi.', 'VALIDATION_ERROR');
+    if (!requestedRole) return jsonError(400, 'Role tidak valid.', 'INVALID_ROLE', { allowedRoles: STAFF_ROLES });
+    if (!explicitlyAllBranches && requestedBranchId === null) {
+      return jsonError(400, 'ID cabang tidak valid.', 'INVALID_BRANCH_ID', { value: raw });
+    }
+
+    let finalRole: StaffRole = requestedRole;
+    let finalBranchId: number | null = requestedBranchId;
+
+    if (isPrimary) {
+      finalRole = 'Owner';
+      finalBranchId = null;
+    } else if (requesterBranchId !== null) {
+      if (requestedRole === 'Owner') {
+        return jsonError(403, 'Admin cabang tidak dapat memberikan role Owner.', 'ROLE_ACCESS_DENIED');
+      }
       if (requestedBranchId !== requesterBranchId) {
-        return jsonError(
-          403,
-          'Anda hanya dapat menetapkan staf ke cabang Anda sendiri.',
-          'BRANCH_ACCESS_DENIED',
-        );
+        return jsonError(403, 'Anda hanya dapat menetapkan staf ke cabang Anda sendiri.', 'BRANCH_ACCESS_DENIED');
       }
+      finalBranchId = requesterBranchId;
     }
 
-    const finalBranchId =
-      explicitlyNull
-        ? null
-        : requestedBranchId;
+    if (finalBranchId !== null) {
+      const branch = await ensureBranchBelongsToMitra(finalBranchId, mitraId);
+      if (!branch) return jsonError(400, 'Cabang tidak valid.', 'INVALID_BRANCH_ID');
+    }
+
+    const [existingEmail] = await db
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.email, email), ne(users.id, staffId), isNull(users.deletedAt)))
+      .limit(1);
+
+    if (existingEmail) {
+      return jsonError(409, 'Email sudah digunakan oleh akun lain.', 'EMAIL_ALREADY_EXISTS');
+    }
 
     await db
       .update(users)
       .set({
+        name,
+        email,
+        role: finalRole,
         branch_id: finalBranchId,
         updatedAt: new Date(),
       })
-      .where(
-        and(
-          eq(users.id, staffId),
-          eq(users.mitra_id, mitraId),
-          isNull(users.deletedAt),
-        ),
-      );
+      .where(and(eq(users.id, staffId), eq(users.mitra_id, mitraId), isNull(users.deletedAt)));
 
     return NextResponse.json({
       success: true,
-      message: finalBranchId
-        ? 'Cabang karyawan berhasil diperbarui.'
-        : 'Karyawan berhasil diberi akses semua cabang.',
+      message: 'Data staf berhasil diperbarui.',
       data: {
         id: staffId,
+        name,
+        email,
+        role: finalRole,
         branchId: finalBranchId,
         branch_id: finalBranchId,
       },
     });
   } catch (error) {
     console.error('[PATCH_STAFF_ERROR]', error);
-
     return jsonError(
       500,
-      'Gagal memperbarui cabang karyawan.',
+      'Gagal memperbarui data staf.',
       'INTERNAL_SERVER_ERROR',
       process.env.NODE_ENV === 'development'
-        ? {
-            message:
-              error instanceof Error
-                ? error.message
-                : String(error),
-          }
+        ? { message: error instanceof Error ? error.message : String(error) }
         : null,
     );
   }
 }
 
-/**
- * DELETE /api/pos/staff?id=12
- *
- * Soft delete staf.
- */
-export async function DELETE(
-  request: Request,
-): Promise<Response> {
+export async function DELETE(request: Request): Promise<Response> {
   try {
     const payload = await getAuthPayload();
-
     if (!isAuthorizedStaffManager(payload)) {
-      return jsonError(
-        401,
-        'Anda tidak memiliki akses untuk menghapus karyawan.',
-        'UNAUTHORIZED',
-      );
+      return jsonError(401, 'Anda tidak memiliki akses untuk menghapus karyawan.', 'UNAUTHORIZED');
     }
 
     const mitraId = toPositiveInteger(payload?.mitraId);
-    const requesterBranchId = toPositiveInteger(
-      payload?.branchId,
-    );
-
+    const requesterBranchId = toPositiveInteger(payload?.branchId);
     if (!mitraId) {
-      return jsonError(
-        401,
-        'Data mitra pada sesi tidak valid.',
-        'INVALID_MITRA_SESSION',
-      );
+      return jsonError(401, 'Data mitra pada sesi tidak valid.', 'INVALID_MITRA_SESSION');
     }
 
     const { searchParams } = new URL(request.url);
-    const staffId = toPositiveInteger(
-      searchParams.get('id'),
-    );
+    const staffId = toPositiveInteger(searchParams.get('id'));
+    if (!staffId) return jsonError(400, 'ID karyawan wajib diisi.', 'STAFF_ID_REQUIRED');
 
-    if (!staffId) {
-      return jsonError(
-        400,
-        'ID karyawan wajib diisi.',
-        'STAFF_ID_REQUIRED',
-      );
-    }
-
-    const targetStaff = await getTargetStaff(
-      staffId,
-      mitraId,
-    );
-
-    if (!targetStaff) {
-      return jsonError(
-        404,
-        'Karyawan tidak ditemukan.',
-        'STAFF_NOT_FOUND',
-      );
-    }
+    const targetStaff = await getTargetStaff(staffId, mitraId);
+    if (!targetStaff) return jsonError(404, 'Karyawan tidak ditemukan.', 'STAFF_NOT_FOUND');
 
     const primaryAdminId = await getPrimaryAdminId(mitraId);
-
     if (staffId === primaryAdminId) {
-      return jsonError(
-        403,
-        'Admin utama tidak dapat dihapus.',
-        'PRIMARY_ADMIN_PROTECTED',
-      );
+      return jsonError(403, 'Admin utama tidak dapat dihapus.', 'PRIMARY_ADMIN_PROTECTED');
     }
 
-    /*
-     * Mencegah akun menghapus dirinya sendiri.
-     */
-    const requesterUserId = toPositiveInteger(
-      payload?.userId,
-    );
-
-    if (
-      requesterUserId !== null &&
-      requesterUserId === staffId
-    ) {
-      return jsonError(
-        403,
-        'Anda tidak dapat menghapus akun yang sedang digunakan.',
-        'CANNOT_DELETE_SELF',
-      );
+    if (requesterBranchId !== null && targetStaff.branchId !== requesterBranchId) {
+      return jsonError(403, 'Anda tidak dapat menghapus staf dari cabang lain.', 'TARGET_BRANCH_ACCESS_DENIED');
     }
 
-    /*
-     * Admin cabang hanya dapat menghapus staf cabangnya.
-     */
-    if (
-      requesterBranchId !== null &&
-      targetStaff.branchId !== requesterBranchId
-    ) {
-      return jsonError(
-        403,
-        'Anda tidak dapat menghapus staf dari cabang lain.',
-        'BRANCH_ACCESS_DENIED',
-      );
-    }
-
+    const now = new Date();
     await db
       .update(users)
       .set({
-        deletedAt: new Date(),
+        deletedAt: now,
+        updatedAt: now,
         is_login: false,
-        updatedAt: new Date(),
+        token: null,
       })
-      .where(
-        and(
-          eq(users.id, staffId),
-          eq(users.mitra_id, mitraId),
-          isNull(users.deletedAt),
-        ),
-      );
+      .where(and(eq(users.id, staffId), eq(users.mitra_id, mitraId), isNull(users.deletedAt)));
 
-    return NextResponse.json({
-      success: true,
-      message: 'Akses karyawan berhasil dicabut.',
-    });
+    return NextResponse.json({ success: true, message: 'Akses staf berhasil dicabut.' });
   } catch (error) {
     console.error('[DELETE_STAFF_ERROR]', error);
-
     return jsonError(
       500,
-      'Gagal menghapus staf.',
+      'Gagal menghapus karyawan.',
       'INTERNAL_SERVER_ERROR',
       process.env.NODE_ENV === 'development'
-        ? {
-            message:
-              error instanceof Error
-                ? error.message
-                : String(error),
-          }
+        ? { message: error instanceof Error ? error.message : String(error) }
         : null,
     );
   }

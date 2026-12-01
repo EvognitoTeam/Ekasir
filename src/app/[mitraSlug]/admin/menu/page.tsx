@@ -22,7 +22,6 @@ import {
 import {
   Check,
   ChevronDown,
-  CircleDollarSign,
   Coffee,
   Edit3,
   Eye,
@@ -848,6 +847,14 @@ export default function AdminMenuPage() {
     }
   };
 
+  const activeBranchName = activeBranchId
+    ? branches.find((branch) => String(branch.id) === activeBranchId)?.name ?? t.outlet
+    : t.center;
+
+  const availabilityRate = scopedItems.length
+    ? Math.round((availableCount / scopedItems.length) * 100)
+    : 0;
+
   if (isLoading && !items.length) {
     return (
       <div className="flex min-h-[520px] flex-col items-center justify-center">
@@ -855,7 +862,7 @@ export default function AdminMenuPage() {
           <Loader2 className="h-5 w-5 animate-spin" />
         </div>
 
-        <p className="mt-4 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
+        <p className="mt-4 text-xs font-extrabold uppercase tracking-[0.18em] text-black/30">
           {t.refreshing}
         </p>
       </div>
@@ -864,187 +871,191 @@ export default function AdminMenuPage() {
 
   return (
     <div className="space-y-6 pb-16">
-      {/* HEADER */}
-      <section className="flex flex-col gap-5 border-b border-black/[0.08] pb-7 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-            <Coffee size={13} />
-            {t.eyebrow}
-          </div>
+      {/* PRODUCT CONTROL HERO */}
+      <section className="relative overflow-hidden rounded-[32px] bg-[#171916] px-5 py-6 text-white shadow-[0_24px_70px_rgba(17,20,16,0.16)] sm:px-7 sm:py-7 xl:px-8">
+        <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full border border-white/[0.06]" />
+        <div className="pointer-events-none absolute -right-6 top-10 h-40 w-40 rounded-full bg-white/[0.035]" />
 
-          <h2 className="mt-3 text-4xl font-semibold tracking-[-0.055em] sm:text-5xl">
-            {t.title}
-          </h2>
-
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-black/40">
-            {t.subtitle}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() => void fetchData()}
-            disabled={isLoading}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold shadow-sm transition hover:border-black/20 disabled:opacity-50"
-          >
-            <RefreshCw
-              size={14}
-              className={isLoading ? "animate-spin" : ""}
-            />
-            {isLoading ? t.refreshing : t.refresh}
-          </button>
-
-          <button
-            type="button"
-            onClick={openCategoryManager}
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold shadow-sm transition hover:border-black/20"
-          >
-            <Layers3 size={14} />
-            {t.manageCategory}
-          </button>
-
-          <button
-            type="button"
-            onClick={openAddMenu}
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-black px-4 text-xs font-extrabold text-white transition hover:bg-[#262626]"
-          >
-            <Plus size={14} />
-            {t.addMenu}
-          </button>
-        </div>
-      </section>
-
-      {/* BRANCH SWITCHER */}
-      <section className="overflow-x-auto">
-        <div className="flex min-w-max items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setActiveBranchId("")}
-            className={[
-              "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[11px] font-extrabold transition",
-              activeBranchId === ""
-                ? "border-black bg-black text-white"
-                : "border-black/[0.08] bg-white text-black/45 hover:text-black",
-            ].join(" ")}
-          >
-            <Store size={13} />
-            {t.center}
-          </button>
-
-          {branches.map((branch) => (
-            <button
-              type="button"
-              key={String(branch.id)}
-              onClick={() => setActiveBranchId(String(branch.id))}
-              className={[
-                "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[11px] font-extrabold transition",
-                activeBranchId === String(branch.id)
-                  ? "border-black bg-black text-white"
-                  : "border-black/[0.08] bg-white text-black/45 hover:text-black",
-              ].join(" ")}
-            >
-              <Store size={13} />
-              {branch.name}
-            </button>
-          ))}
-        </div>
-      </section>
-
-      {/* METRICS */}
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        <MetricCard
-          icon={Package}
-          label={t.totalMenu}
-          value={String(scopedItems.length)}
-          dark
-        />
-
-        <MetricCard
-          icon={Eye}
-          label={t.activeMenu}
-          value={String(availableCount)}
-        />
-
-        <MetricCard
-          icon={EyeOff}
-          label={t.soldOutMenu}
-          value={String(unavailableCount)}
-        />
-
-        <MetricCard
-          icon={Layers3}
-          label={t.categories}
-          value={String(categories.length)}
-        />
-      </section>
-
-      {/* FILTER WORKSPACE */}
-      <section className="grid gap-4 rounded-[24px] border border-black/[0.08] bg-white p-4 xl:grid-cols-[minmax(0,1fr)_220px_220px]">
         <div className="relative">
-          <Search
-            size={15}
-            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/25"
-          />
+          <div className="flex flex-col gap-6 xl:flex-row xl:items-start xl:justify-between">
+            <div className="max-w-2xl">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.14em] text-white/45">
+                <Coffee size={15} />
+                {t.eyebrow}
+              </div>
 
-          <input
-            type="search"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder={t.searchPlaceholder}
-            className="h-11 w-full rounded-xl border border-black/[0.08] bg-[#fafaf8] pl-10 pr-4 text-xs font-semibold outline-none transition placeholder:text-black/25 focus:border-black/20 focus:bg-white"
-          />
-        </div>
+              <h2 className="mt-4 text-3xl font-semibold tracking-[-0.045em] sm:text-4xl xl:text-[44px]">
+                {t.title}
+              </h2>
 
-        <SelectControl
-          value={selectedCategory}
-          onChange={setSelectedCategory}
-          icon={Layers3}
-        >
-          <option value="all">{t.allCategories}</option>
-          {categories.map((category) => (
-            <option
-              key={String(category.id)}
-              value={String(category.id)}
-            >
-              {category.name}
-            </option>
-          ))}
-        </SelectControl>
+              <p className="mt-3 max-w-xl text-sm leading-6 text-white/55 sm:text-[15px]">
+                {t.subtitle}
+              </p>
+            </div>
 
-        <SelectControl
-          value={availability}
-          onChange={(value) =>
-            setAvailability(value as AvailabilityFilter)
-          }
-          icon={SlidersHorizontal}
-        >
-          <option value="all">{t.allAvailability}</option>
-          <option value="available">{t.available}</option>
-          <option value="unavailable">{t.unavailable}</option>
-        </SelectControl>
-      </section>
+            <div className="flex flex-wrap gap-2 xl:justify-end">
+              <button
+                type="button"
+                onClick={() => void fetchData()}
+                disabled={isLoading}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 text-xs font-bold text-white transition hover:bg-white/10 disabled:opacity-50"
+              >
+                <RefreshCw size={15} className={isLoading ? "animate-spin" : ""} />
+                {isLoading ? t.refreshing : t.refresh}
+              </button>
 
-      {/* CATALOG */}
-      <section>
-        <div className="mb-4 flex items-end justify-between gap-4">
-          <div>
-            <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-              {t.catalog}
-            </p>
+              <button
+                type="button"
+                onClick={openCategoryManager}
+                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/10 bg-white/[0.06] px-4 text-xs font-bold text-white transition hover:bg-white/10"
+              >
+                <Layers3 size={15} />
+                {t.manageCategory}
+              </button>
 
-            <p className="mt-1 max-w-2xl text-xs leading-5 text-black/35">
-              {t.catalogDesc}
-            </p>
+              <button
+                type="button"
+                onClick={openAddMenu}
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-4 text-xs font-extrabold text-black transition hover:bg-[#f0f0eb]"
+              >
+                <Plus size={15} />
+                {t.addMenu}
+              </button>
+            </div>
           </div>
 
-          <span className="whitespace-nowrap text-[10px] font-extrabold uppercase tracking-[0.12em] text-black/30">
-            {filteredItems.length} {t.products}
-          </span>
+          <div className="mt-8 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricCard icon={Package} label={t.totalMenu} value={String(scopedItems.length)} dark />
+            <MetricCard icon={Eye} label={t.activeMenu} value={String(availableCount)} dark />
+            <MetricCard icon={EyeOff} label={t.soldOutMenu} value={String(unavailableCount)} dark />
+            <MetricCard icon={Layers3} label={t.categories} value={String(categories.length)} dark />
+          </div>
+        </div>
+      </section>
+
+      {/* OUTLET CONTEXT */}
+      <section className="rounded-[26px] border border-black/[0.08] bg-white p-4 shadow-[0_12px_32px_rgba(0,0,0,0.035)] sm:p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f2f3ee] text-black/55">
+              <Store size={17} />
+            </span>
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.12em] text-black/35">{t.outlet}</p>
+              <p className="mt-0.5 text-base font-extrabold text-black">{activeBranchName}</p>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto pb-1 lg:max-w-[70%]">
+            <div className="flex min-w-max items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveBranchId("")}
+                className={[
+                  "inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-xs font-bold transition",
+                  activeBranchId === ""
+                    ? "border-black bg-black text-white"
+                    : "border-black/[0.08] bg-[#fafaf8] text-black/50 hover:border-black/20 hover:text-black",
+                ].join(" ")}
+              >
+                <Store size={14} />
+                {t.center}
+              </button>
+
+              {branches.map((branch) => (
+                <button
+                  type="button"
+                  key={String(branch.id)}
+                  onClick={() => setActiveBranchId(String(branch.id))}
+                  className={[
+                    "inline-flex h-10 items-center gap-2 rounded-xl border px-4 text-xs font-bold transition",
+                    activeBranchId === String(branch.id)
+                      ? "border-black bg-black text-white"
+                      : "border-black/[0.08] bg-[#fafaf8] text-black/50 hover:border-black/20 hover:text-black",
+                  ].join(" ")}
+                >
+                  <Store size={14} />
+                  {branch.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* CATALOG CONTROL */}
+      <section className="rounded-[28px] border border-black/[0.08] bg-white p-5 shadow-[0_12px_32px_rgba(0,0,0,0.035)] sm:p-6">
+        <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
+          <div>
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-[0.12em] text-black/35">
+              <SlidersHorizontal size={14} />
+              {t.catalog}
+            </div>
+            <p className="mt-2 max-w-2xl text-sm leading-6 text-black/45">{t.catalogDesc}</p>
+          </div>
+
+          <div className="flex items-center gap-3 rounded-2xl bg-[#f5f5f1] px-4 py-3">
+            <div className="min-w-[90px]">
+              <p className="text-xs font-bold text-black/40">{t.available}</p>
+              <p className="mt-0.5 text-lg font-extrabold tracking-[-0.02em]">{availabilityRate}%</p>
+            </div>
+            <div className="h-2 w-32 overflow-hidden rounded-full bg-black/[0.07] sm:w-44">
+              <div
+                className="h-full rounded-full bg-black transition-all"
+                style={{ width: `${availabilityRate}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="mt-5 grid gap-3 xl:grid-cols-[minmax(0,1fr)_230px_230px]">
+          <div className="relative">
+            <Search size={16} className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-black/30" />
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder={t.searchPlaceholder}
+              className="h-12 w-full rounded-2xl border border-black/[0.08] bg-[#fafaf8] pl-11 pr-4 text-sm font-semibold outline-none transition placeholder:text-black/30 focus:border-black/20 focus:bg-white"
+            />
+          </div>
+
+          <SelectControl value={selectedCategory} onChange={setSelectedCategory} icon={Layers3}>
+            <option value="all">{t.allCategories}</option>
+            {categories.map((category) => (
+              <option key={String(category.id)} value={String(category.id)}>{category.name}</option>
+            ))}
+          </SelectControl>
+
+          <SelectControl
+            value={availability}
+            onChange={(value) => setAvailability(value as AvailabilityFilter)}
+            icon={SlidersHorizontal}
+          >
+            <option value="all">{t.allAvailability}</option>
+            <option value="available">{t.available}</option>
+            <option value="unavailable">{t.unavailable}</option>
+          </SelectControl>
+        </div>
+      </section>
+
+      {/* PRODUCT LEDGER */}
+      <section className="overflow-hidden rounded-[28px] border border-black/[0.08] bg-white shadow-[0_12px_32px_rgba(0,0,0,0.035)]">
+        <div className="flex flex-col gap-3 border-b border-black/[0.07] px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>
+            <p className="text-xs font-bold uppercase tracking-[0.12em] text-black/35">{t.catalog}</p>
+            <p className="mt-1 text-sm text-black/45">{filteredItems.length} {t.products} · {activeBranchName}</p>
+          </div>
+          <div className="flex items-center gap-2 text-xs font-semibold text-black/40">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            {availableCount} {t.available}
+            <span className="mx-1 text-black/15">•</span>
+            {unavailableCount} {t.unavailable}
+          </div>
         </div>
 
         {filteredItems.length ? (
-          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="divide-y divide-black/[0.06]">
             {filteredItems.map((item, index) => {
               const image = resolveImage(item.image);
               const isAvailable = Boolean(item.isAvailable);
@@ -1053,127 +1064,98 @@ export default function AdminMenuPage() {
               return (
                 <motion.article
                   key={item.id}
-                  initial={{ opacity: 0, y: 6 }}
+                  initial={{ opacity: 0, y: 5 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{
-                    delay: Math.min(index * 0.025, 0.15),
-                  }}
-                  className="group overflow-hidden rounded-[24px] border border-black/[0.08] bg-white"
+                  transition={{ delay: Math.min(index * 0.02, 0.12) }}
+                  className="group grid gap-4 p-4 transition hover:bg-[#fafaf7] sm:p-5 lg:grid-cols-[136px_minmax(0,1fr)_220px] lg:items-center"
                 >
-                  <div className="relative aspect-[16/9] overflow-hidden bg-[#efefe9]">
+                  <div className="relative h-28 overflow-hidden rounded-[20px] bg-[#efefe9] lg:h-24">
                     {image ? (
                       <img
                         src={image}
                         alt={item.name}
                         className={[
-                          "h-full w-full object-cover transition duration-300",
-                          isAvailable
-                            ? "group-hover:scale-[1.02]"
-                            : "grayscale opacity-50",
+                          "h-full w-full object-cover transition duration-300 group-hover:scale-[1.025]",
+                          isAvailable ? "" : "grayscale opacity-55",
                         ].join(" ")}
                       />
                     ) : (
                       <div className="flex h-full items-center justify-center">
-                        <ImageIcon
-                          size={28}
-                          className="text-black/15"
-                        />
+                        <ImageIcon size={25} className="text-black/15" />
                       </div>
                     )}
+                    <span
+                      className={[
+                        "absolute left-2.5 top-2.5 rounded-full px-2.5 py-1 text-xs font-bold shadow-sm",
+                        isAvailable ? "bg-white text-emerald-700" : "bg-black text-white",
+                      ].join(" ")}
+                    >
+                      {isAvailable ? t.available : t.unavailable}
+                    </span>
+                  </div>
 
-                    <div className="absolute left-3 top-3 flex gap-2">
-                      <span
-                        className={[
-                          "rounded-full px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.08em]",
-                          isAvailable
-                            ? "bg-white text-black shadow-sm"
-                            : "bg-black text-white",
-                        ].join(" ")}
-                      >
-                        {isAvailable
-                          ? t.available
-                          : t.unavailable}
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="rounded-lg bg-[#f1f2ed] px-2.5 py-1 text-xs font-bold text-black/45">
+                        {getCategoryName(item.categoryId)}
+                      </span>
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-black/40">
+                        <Package size={13} />
+                        {t.stock}: {item.stock ?? 0}
                       </span>
                     </div>
 
+                    <div className="mt-3 flex flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4 lg:block">
+                      <h3 className="truncate text-lg font-extrabold tracking-[-0.02em] text-black">{item.name}</h3>
+                      <p className="whitespace-nowrap text-base font-extrabold lg:mt-1">{formatCurrency(item.basePrice, locale)}</p>
+                    </div>
+
+                    <div className="mt-2 max-w-2xl">
+                      <MenuDescription html={item.description} />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 lg:justify-end">
                     <button
                       type="button"
                       onClick={() => void openEditMenu(item)}
-                      className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full bg-white text-black shadow-sm transition hover:scale-105"
-                      aria-label={t.edit}
+                      className="inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-black/[0.08] bg-white px-3 text-xs font-bold text-black/55 transition hover:border-black/20 hover:text-black lg:flex-none"
                     >
                       <Edit3 size={14} />
+                      {t.edit}
                     </button>
-                  </div>
 
-                  <div className="p-5">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="min-w-0">
-                        <p className="truncate text-base font-extrabold text-black">
-                          {item.name}
-                        </p>
-
-                        <p className="mt-1 text-[10px] font-bold uppercase tracking-[0.08em] text-black/30">
-                          {getCategoryName(item.categoryId)}
-                        </p>
-                      </div>
-
-                      <p className="whitespace-nowrap text-sm font-extrabold">
-                        {formatCurrency(item.basePrice, locale)}
-                      </p>
-                    </div>
-
-                    <div className="mt-4">
-                      <MenuDescription
-                        html={
-                          item.description
-                        }
-                      />
-                    </div>
-
-                    <div className="mt-5 flex items-center justify-between border-t border-black/[0.06] pt-4">
-                      <div className="flex items-center gap-2 text-[10px] font-bold text-black/35">
-                        <Package size={13} />
-                        {t.stock}: {item.stock ?? 0}
-                      </div>
-
-                      <button
-                        type="button"
-                        disabled={saving}
-                        onClick={() => void toggleAvailability(item)}
-                        className={[
-                          "inline-flex h-9 items-center gap-2 rounded-xl px-3 text-[10px] font-extrabold transition disabled:opacity-50",
-                          isAvailable
-                            ? "bg-[#f3f3ef] text-black/50 hover:text-black"
-                            : "bg-black text-white",
-                        ].join(" ")}
-                      >
-                        {saving ? (
-                          <Loader2 size={12} className="animate-spin" />
-                        ) : isAvailable ? (
-                          <EyeOff size={12} />
-                        ) : (
-                          <Eye size={12} />
-                        )}
-
-                        {saving
-                          ? t.saving
-                          : isAvailable
-                            ? t.markUnavailable
-                            : t.markAvailable}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      disabled={saving}
+                      onClick={() => void toggleAvailability(item)}
+                      className={[
+                        "inline-flex h-10 flex-1 items-center justify-center gap-2 rounded-xl px-3 text-xs font-bold transition disabled:opacity-50 lg:flex-none",
+                        isAvailable
+                          ? "bg-[#f1f2ed] text-black/55 hover:text-black"
+                          : "bg-black text-white",
+                      ].join(" ")}
+                    >
+                      {saving ? (
+                        <Loader2 size={14} className="animate-spin" />
+                      ) : isAvailable ? (
+                        <EyeOff size={14} />
+                      ) : (
+                        <Eye size={14} />
+                      )}
+                      {saving ? t.saving : isAvailable ? t.markUnavailable : t.markAvailable}
+                    </button>
                   </div>
                 </motion.article>
               );
             })}
           </div>
         ) : (
-          <div className="flex min-h-[280px] flex-col items-center justify-center rounded-[24px] border border-dashed border-black/[0.08] bg-white px-6 text-center">
-            <Package size={22} className="text-black/20" />
-            <p className="mt-3 text-sm font-semibold text-black/35">
-              {t.noProduct}
-            </p>
+          <div className="flex min-h-[320px] flex-col items-center justify-center px-6 text-center">
+            <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-[#f2f3ee] text-black/25">
+              <Package size={23} />
+            </span>
+            <p className="mt-4 text-sm font-semibold text-black/40">{t.noProduct}</p>
           </div>
         )}
       </section>
@@ -1205,7 +1187,7 @@ export default function AdminMenuPage() {
             >
               <div className="flex items-center justify-between border-b border-black/[0.08] bg-white px-5 py-5 sm:px-6">
                 <div>
-                  <p className="text-[9px] font-extrabold uppercase tracking-[0.18em] text-black/30">
+                  <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-black/30">
                     {menuMode === "edit" ? t.edit : t.addMenu}
                   </p>
 
@@ -1235,12 +1217,12 @@ export default function AdminMenuPage() {
                           {t.menuImage}
                         </p>
 
-                        <p className="mt-1 text-[10px] text-black/30">
+                        <p className="mt-1 text-xs text-black/30">
                           {t.imageHint}
                         </p>
                       </div>
 
-                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-black px-3 py-2 text-[10px] font-extrabold text-white">
+                      <label className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-black px-3 py-2 text-xs font-extrabold text-white">
                         <ImageIcon size={12} />
                         {t.chooseImage}
                         <input
@@ -1277,7 +1259,7 @@ export default function AdminMenuPage() {
                         {t.menuIdentity}
                       </p>
 
-                      <p className="mt-1 text-[10px] text-black/30">
+                      <p className="mt-1 text-xs text-black/30">
                         {t.menuIdentityDesc}
                       </p>
                     </div>
@@ -1321,7 +1303,7 @@ export default function AdminMenuPage() {
                       </div>
 
                       <label className="block">
-                        <span className="mb-2 block text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+                        <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
                           {t.category}
                         </span>
 
@@ -1352,13 +1334,13 @@ export default function AdminMenuPage() {
 
                           <ChevronDown
                             size={14}
-                            className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-black/25"
+                            className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-black/30"
                           />
                         </span>
                       </label>
 
                       <div className="block">
-                        <span className="mb-2 block text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+                        <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
                           {t.description}
                         </span>
 
@@ -1387,7 +1369,7 @@ export default function AdminMenuPage() {
                         {t.addonAssignment}
                       </p>
 
-                      <p className="mt-1 text-[10px] leading-4 text-black/30">
+                      <p className="mt-1 text-xs leading-4 text-black/30">
                         {t.addonAssignmentDesc}
                       </p>
                     </div>
@@ -1405,7 +1387,7 @@ export default function AdminMenuPage() {
 
                           return (
                             <div key={String(group.id)}>
-                              <p className="mb-2 text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+                              <p className="mb-2 text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
                                 {group.name}
                               </p>
 
@@ -1448,7 +1430,7 @@ export default function AdminMenuPage() {
 
                                         <span
                                           className={[
-                                            "mt-0.5 block text-[9px]",
+                                            "mt-0.5 block text-xs",
                                             selected
                                               ? "text-white/45"
                                               : "text-black/30",
@@ -1532,7 +1514,7 @@ export default function AdminMenuPage() {
                     {t.categoryManager}
                   </h3>
 
-                  <p className="mt-1 text-[10px] text-black/30">
+                  <p className="mt-1 text-xs text-black/30">
                     {t.categoryManagerDesc}
                   </p>
                 </div>
@@ -1582,7 +1564,7 @@ export default function AdminMenuPage() {
                       setEditingCategoryId(null);
                       setCategoryName("");
                     }}
-                    className="mt-2 text-[10px] font-extrabold text-black/35"
+                    className="mt-2 text-xs font-extrabold text-black/35"
                   >
                     {t.cancel}
                   </button>
@@ -1955,7 +1937,7 @@ function MetricCard({
       className={[
         "rounded-[22px] border p-5",
         dark
-          ? "border-black bg-black text-white"
+          ? "border-white/10 bg-white/[0.055] text-white"
           : "border-black/[0.08] bg-white text-black",
       ].join(" ")}
     >
@@ -1972,7 +1954,7 @@ function MetricCard({
 
       <p
         className={[
-          "mt-6 text-[9px] font-extrabold uppercase tracking-[0.14em]",
+          "mt-6 text-xs font-extrabold uppercase tracking-[0.14em]",
           dark ? "text-white/35" : "text-black/30",
         ].join(" ")}
       >
@@ -2001,20 +1983,20 @@ function SelectControl({
     <span className="relative block">
       <Icon
         size={13}
-        className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-black/25"
+        className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/30"
       />
 
       <select
         value={value}
         onChange={(event) => onChange(event.target.value)}
-        className="h-11 w-full appearance-none rounded-xl border border-black/[0.08] bg-[#fafaf8] pl-9 pr-9 text-xs font-extrabold text-black/55 outline-none focus:border-black/20"
+        className="h-12 w-full appearance-none rounded-2xl border border-black/[0.08] bg-[#fafaf8] pl-10 pr-10 text-sm font-bold text-black/55 outline-none focus:border-black/20"
       >
         {children}
       </select>
 
       <ChevronDown
         size={14}
-        className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-black/25"
+        className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 text-black/30"
       />
     </span>
   );
@@ -2033,7 +2015,7 @@ function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-2 block text-[9px] font-extrabold uppercase tracking-[0.14em] text-black/30">
+      <span className="mb-2 block text-xs font-extrabold uppercase tracking-[0.14em] text-black/30">
         {label}
       </span>
 

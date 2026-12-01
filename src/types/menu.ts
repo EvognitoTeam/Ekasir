@@ -126,6 +126,13 @@ export interface CartItem {
   notes?: string;
   options?: POSOptions; 
   sku_code?: string;
+  order_item_id?: number | string;
+  kitchen_ready?: boolean | number;
+  kitchenReady?: boolean;
+  kitchen_ready_at?: string | Date | null;
+  kitchenReadyAt?: string | Date | null;
+  kitchen_ready_by?: number | string | null;
+  kitchenReadyBy?: number | string | null;
 }
 
 export interface Order {
@@ -139,6 +146,8 @@ export interface Order {
   tableId?: string; // Fallback sistem lama
   table_number?: number | string; // Dari DB
   table_name?: string; // Dari DB
+  totalPerson?: number | null;
+  total_person?: number | null;
   
   items: CartItem[];
   

@@ -2,6 +2,7 @@ import { db } from '@/db';
 import {
   addons,
   coupon,
+  couponClaims,
   couponUsages,
   orderItems,
   orders,
@@ -34,7 +35,8 @@ export type ReversibleOrderStatus =
 
 export type ReverseOrderSource =
   | 'cashier'
-  | 'midtrans';
+  | 'midtrans'
+  | 'xendit';
 
 export type ReverseOrderTarget = {
   id: number;
@@ -88,7 +90,7 @@ export type ReverseOrderOptions = {
   now?: Date;
 
   /**
-   * Midtrans dapat sekaligus menetapkan payment_status = 3.
+   * Payment gateway dapat sekaligus menetapkan payment_status gagal/expired.
    * Cashier biasanya membiarkan status pembayaran apa adanya.
    */
   paymentStatus?: '1' | '2' | '3' | '4';
@@ -592,6 +594,22 @@ async function restoreCouponUsage(
   }
 
   await tx
+    .update(couponClaims)
+    .set({
+      status: 'active',
+      redeemed_at: null,
+      order_id: null,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(couponClaims.order_id, order.id),
+        eq(couponClaims.mitra_id, order.mitraId),
+        eq(couponClaims.status, 'redeemed'),
+      ),
+    );
+
+  await tx
     .delete(
       couponUsages,
     )
@@ -875,10 +893,11 @@ export async function reverseOrder({
             reason,
           ) ||
           (
-            source ===
-              'midtrans'
-              ? 'Pembayaran dibatalkan oleh Midtrans'
-              : 'Dibatalkan oleh kasir'
+            source === 'xendit'
+              ? 'Pembayaran dibatalkan oleh Xendit'
+              : source === 'midtrans'
+                ? 'Pembayaran dibatalkan oleh Midtrans'
+                : 'Dibatalkan oleh kasir'
           )
         ).slice(
           0,

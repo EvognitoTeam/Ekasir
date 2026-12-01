@@ -169,7 +169,7 @@ export async function GET(
             orders.payment_method,
 
           /**
-           * Midtrans QRIS
+           * QRIS payment gateway
            */
           qr_url:
             orders.qr_url,

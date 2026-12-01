@@ -96,19 +96,19 @@ export default function PrinterSettingsModal() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onClick={() => setShowPrinterModal(false)}
-          className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/70 backdrop-blur-sm sm:items-center sm:p-4"
+          className="cashier-printer-modal fixed inset-0 z-[1200] flex items-end justify-center bg-[#17231c]/70 backdrop-blur-sm sm:items-center sm:p-4"
         >
           <motion.div
             initial={{ opacity: 0, y: 28, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 28, scale: 0.985 }}
             onClick={(event) => event.stopPropagation()}
-            className="flex h-[96dvh] w-full max-w-[1220px] overflow-hidden rounded-t-[30px] bg-[#f5f5f1] shadow-2xl sm:h-[92dvh] sm:rounded-[30px]"
+            className="flex h-[94dvh] w-full max-w-[1180px] overflow-hidden rounded-t-[28px] border border-[#17231c]/[0.08] bg-[#f4f5f1] shadow-[0_28px_90px_rgba(23,35,28,0.28)] sm:h-[88dvh] sm:rounded-[28px]"
           >
             {/* ==================================================
                 LEFT CONTROL RAIL
                 ================================================== */}
-            <aside className="hidden w-[220px] shrink-0 flex-col bg-[#11110f] text-white md:flex">
+            <aside className="hidden w-[220px] shrink-0 flex-col bg-[#17231c] text-white md:flex">
               <div className="border-b border-white/10 p-5">
                 <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-black">
                   <Printer className="h-5 w-5" />
@@ -141,7 +141,7 @@ export default function PrinterSettingsModal() {
                       <span
                         className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
                           active
-                            ? 'bg-black text-white'
+                            ? 'bg-[#17231c] text-white'
                             : 'bg-white/10'
                         }`}
                       >
@@ -200,7 +200,7 @@ export default function PrinterSettingsModal() {
                       type="button"
                       disabled={isSavingPrinterSettings}
                       onClick={() => void savePrinterSettings()}
-                      className="hidden h-10 items-center gap-2 rounded-xl bg-black px-4 text-[8px] font-black uppercase tracking-[.08em] text-white sm:flex disabled:opacity-40"
+                      className="hidden h-10 items-center gap-2 rounded-xl bg-[#17231c] px-4 text-[8px] font-black uppercase tracking-[.08em] text-white sm:flex disabled:opacity-40"
                     >
                       {isSavingPrinterSettings ? (
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -233,7 +233,7 @@ export default function PrinterSettingsModal() {
                         onClick={() => setTab(item.id)}
                         className={`flex h-9 shrink-0 items-center gap-2 rounded-xl px-3 text-[8px] font-black uppercase tracking-[.07em] ${
                           active
-                            ? 'bg-black text-white'
+                            ? 'bg-[#17231c] text-white'
                             : 'border border-black/[0.07] bg-white text-black/40'
                         }`}
                       >
@@ -262,7 +262,7 @@ export default function PrinterSettingsModal() {
                               <span
                                 className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl ${
                                   selectedPrinter
-                                    ? 'bg-black text-white'
+                                    ? 'bg-[#17231c] text-white'
                                     : 'bg-[#efefeb] text-black/25'
                                 }`}
                               >
@@ -287,7 +287,7 @@ export default function PrinterSettingsModal() {
                               type="button"
                               disabled={!selectedPrinter}
                               onClick={() => void connectPrinter()}
-                              className="h-10 rounded-xl bg-black px-3 text-[8px] font-black uppercase tracking-[.08em] text-white disabled:opacity-30"
+                              className="h-10 rounded-xl bg-[#17231c] px-3 text-[8px] font-black uppercase tracking-[.08em] text-white disabled:opacity-30"
                             >
                               Connect
                             </button>
@@ -381,7 +381,7 @@ export default function PrinterSettingsModal() {
                               type="button"
                               disabled={isScanningPrinter}
                               onClick={() => void scanPrinter('bluetooth')}
-                              className="flex h-11 items-center justify-center gap-2 rounded-xl bg-black px-3 text-[8px] font-black uppercase tracking-[.07em] text-white disabled:opacity-40"
+                              className="flex h-11 items-center justify-center gap-2 rounded-xl bg-[#17231c] px-3 text-[8px] font-black uppercase tracking-[.07em] text-white disabled:opacity-40"
                             >
                               {scanningTransport === 'bluetooth' ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -496,7 +496,7 @@ export default function PrinterSettingsModal() {
                                 }
                                 className={`h-11 rounded-xl border font-mono text-[9px] font-black ${
                                   printerSettings.paperWidth === width
-                                    ? 'border-black bg-black text-white'
+                                    ? 'border-black bg-[#17231c] text-white'
                                     : 'border-black/[0.08] bg-[#f5f5f1] text-black/45'
                                 }`}
                               >
@@ -619,7 +619,7 @@ export default function PrinterSettingsModal() {
                             }
                             className={`inline-flex h-9 items-center gap-2 rounded-xl px-3 text-[8px] font-black uppercase tracking-[.07em] ${
                               printerSettings.showLogo
-                                ? 'bg-black text-white'
+                                ? 'bg-[#17231c] text-white'
                                 : 'bg-[#ecece7] text-black/40'
                             }`}
                           >
@@ -681,7 +681,7 @@ export default function PrinterSettingsModal() {
                                 onClick={() => updatePrinterSetting('logoSize', size)}
                                 className={`h-10 rounded-xl text-[8px] font-black uppercase tracking-[.07em] ${
                                   printerSettings.logoSize === size
-                                    ? 'bg-black text-white'
+                                    ? 'bg-[#17231c] text-white'
                                     : 'bg-[#ecece7] text-black/40'
                                 }`}
                               >
@@ -890,7 +890,7 @@ export default function PrinterSettingsModal() {
                   type="button"
                   disabled={isSavingPrinterSettings}
                   onClick={() => void savePrinterSettings()}
-                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-black px-4 text-[8px] font-black uppercase tracking-[.08em] text-white disabled:opacity-40"
+                  className="flex h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-[#17231c] px-4 text-[8px] font-black uppercase tracking-[.08em] text-white disabled:opacity-40"
                 >
                   {isSavingPrinterSettings ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -937,7 +937,7 @@ function DeviceTile({
         <span
           className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${
             selected
-              ? 'bg-black text-white'
+              ? 'bg-[#17231c] text-white'
               : 'bg-[#ecece7] text-black/35'
           }`}
         >
@@ -1028,7 +1028,7 @@ function MiniSwitch({ checked }: { checked: boolean }) {
   return (
     <span
       className={`relative h-[20px] w-9 shrink-0 rounded-full transition ${
-        checked ? 'bg-black' : 'bg-black/15'
+        checked ? 'bg-[#17231c]' : 'bg-[#17231c]/15'
       }`}
     >
       <span
@@ -1068,7 +1068,7 @@ function NumberStepper({
         type="button"
         disabled={value >= max}
         onClick={() => onChange(Math.min(max, value + 1))}
-        className="flex h-9 w-9 items-center justify-center rounded-lg bg-black text-sm font-black text-white disabled:opacity-30"
+        className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#17231c] text-sm font-black text-white disabled:opacity-30"
       >
         +
       </button>

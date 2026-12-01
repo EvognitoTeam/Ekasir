@@ -36,6 +36,17 @@ type OrderCounts = {
   history: number;
 };
 
+export type KitchenProgressEvent = {
+  id: string;
+  orderId: string;
+  orderCode: string;
+  itemNames: string[];
+  completedItems: number;
+  totalItems: number;
+  allReady: boolean;
+  createdAt: number;
+};
+
 type CashierContextValue = {
   slug: string;
   isBooting: boolean;
@@ -51,6 +62,7 @@ type CashierContextValue = {
   todayOrderCount: number;
   todayRevenue: number;
   notification: string | null;
+  kitchenUpdates: KitchenProgressEvent[];
 
   tables: any[];
   isLoadingTables: boolean;
@@ -139,6 +151,49 @@ function orderTotal(order: Order): number {
       (order as any).total_price ??
       0,
   ) || 0;
+}
+
+function isKitchenItemReady(item: any): boolean {
+  const raw = item?.kitchenReady ?? item?.kitchen_ready ?? false;
+  return raw === true || raw === 1 || raw === '1';
+}
+
+function kitchenItemKey(item: any, index: number): string {
+  return String(
+    item?.order_item_id ??
+      item?.orderItemId ??
+      item?.id ??
+      `${item?.product_id ?? item?.productId ?? item?.menuItemId ?? 'item'}-${index}`,
+  );
+}
+
+function resolveKitchenItemName(item: any, index: number): string {
+  const productId = String(
+    item?.menuItemId ??
+      item?.menu_item_id ??
+      item?.product_id ??
+      item?.productId ??
+      '',
+  );
+
+  const product = useMenuStore
+    .getState()
+    .items.find((menu: any) => String(menu.id) === productId);
+
+  return String(
+    product?.name ??
+      item?.name ??
+      item?.product_name ??
+      `Menu ${index + 1}`,
+  );
+}
+
+function kitchenProgress(order: Order): { completed: number; total: number } {
+  const items = Array.isArray(order.items) ? order.items : [];
+  return {
+    completed: items.filter(isKitchenItemReady).length,
+    total: items.length,
+  };
 }
 
 function clampInteger(
@@ -484,7 +539,28 @@ export function CashierProvider({ children }: { children: ReactNode }) {
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [notification, setNotification] = useState<string | null>(null);
+  const [kitchenUpdates, setKitchenUpdates] = useState<KitchenProgressEvent[]>([]);
+  const ordersRef = useRef<Order[]>([]);
+  const ordersLoadedRef = useRef(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
+  const notificationTimerRef = useRef<number | null>(null);
+
+  const showCashierNotification = useCallback((message: string) => {
+    setNotification(message);
+
+    if (notificationTimerRef.current !== null) {
+      window.clearTimeout(notificationTimerRef.current);
+    }
+
+    notificationTimerRef.current = window.setTimeout(() => {
+      setNotification(null);
+      notificationTimerRef.current = null;
+    }, 6500);
+  }, []);
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
 
   const [tables, setTables] = useState<any[]>([]);
   const [isLoadingTables, setIsLoadingTables] = useState(false);
@@ -531,7 +607,11 @@ export function CashierProvider({ children }: { children: ReactNode }) {
     setRole(null);
     setStaffName('');
     setBranchId(null);
+    ordersRef.current = [];
+    ordersLoadedRef.current = false;
     setOrders([]);
+    setKitchenUpdates([]);
+    setNotification(null);
   }, [sessionKey]);
 
   useEffect(() => {
@@ -844,24 +924,103 @@ export function CashierProvider({ children }: { children: ReactNode }) {
 
       if (!response.ok || !result?.success || !Array.isArray(result.data)) return;
 
-      setOrders((previous) => {
-        if (previous.length > 0 && result.data.length > previous.length) {
-          if (audioRef.current) {
-            audioRef.current.currentTime = 0;
-            audioRef.current.play().catch(() => {});
-          }
+      const nextOrders = result.data as Order[];
+      const previous = ordersRef.current;
+      const previousById = new Map(
+        previous.map((order) => [String(order.id), order]),
+      );
 
-          setNotification('Pesanan baru masuk!');
-          window.setTimeout(() => setNotification(null), 5000);
-          Toast.fire({ icon: 'info', title: 'Ada pesanan baru!', topLayer: true });
+      const newOrders = nextOrders.filter(
+        (order) => !previousById.has(String(order.id)),
+      );
+
+      const kitchenEvents: KitchenProgressEvent[] = [];
+
+      for (const nextOrder of nextOrders) {
+        const previousOrder = previousById.get(String(nextOrder.id));
+        if (!previousOrder) continue;
+
+        const previousItems = Array.isArray(previousOrder.items) ? previousOrder.items : [];
+        const nextItems = Array.isArray(nextOrder.items) ? nextOrder.items : [];
+        const previousItemMap = new Map(
+          previousItems.map((item: any, index: number) => [kitchenItemKey(item, index), item]),
+        );
+
+        const newlyReadyNames: string[] = [];
+
+        nextItems.forEach((item: any, index: number) => {
+          const previousItem = previousItemMap.get(kitchenItemKey(item, index));
+          if (!previousItem) return;
+
+          if (!isKitchenItemReady(previousItem) && isKitchenItemReady(item)) {
+            newlyReadyNames.push(resolveKitchenItemName(item, index));
+          }
+        });
+
+        const progress = kitchenProgress(nextOrder);
+        const becameReady = previousOrder.status !== 'ready' && nextOrder.status === 'ready';
+
+        if (newlyReadyNames.length > 0 || becameReady) {
+          kitchenEvents.push({
+            id: `${nextOrder.id}-${Date.now()}-${kitchenEvents.length}`,
+            orderId: String(nextOrder.id),
+            orderCode: String(
+              (nextOrder as any).order_code ??
+                (nextOrder as any).orderCode ??
+                nextOrder.id,
+            ),
+            itemNames: newlyReadyNames,
+            completedItems: progress.completed,
+            totalItems: progress.total,
+            allReady: becameReady || (progress.total > 0 && progress.completed === progress.total),
+            createdAt: Date.now(),
+          });
+        }
+      }
+
+      if (kitchenEvents.length > 0) {
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+          audioRef.current.play().catch(() => {});
         }
 
-        return result.data;
-      });
+        const orderedEvents = [...kitchenEvents].reverse();
+        setKitchenUpdates((current) => [...orderedEvents, ...current].slice(0, 16));
+
+        const firstEvent = orderedEvents[0];
+        const itemText = firstEvent.itemNames.length === 1
+          ? `${firstEvent.itemNames[0]} selesai`
+          : firstEvent.itemNames.length > 1
+            ? `${firstEvent.itemNames.length} menu selesai`
+            : 'Semua menu selesai';
+
+        const message = firstEvent.allReady
+          ? `Kitchen • #${firstEvent.orderCode} siap disajikan (${firstEvent.completedItems}/${firstEvent.totalItems})`
+          : `Kitchen • #${firstEvent.orderCode}: ${itemText} (${firstEvent.completedItems}/${firstEvent.totalItems})`;
+
+        showCashierNotification(message);
+        Toast.fire({ icon: 'success', title: message, topLayer: true });
+      } else if (ordersLoadedRef.current && newOrders.length > 0) {
+        if (audioRef.current) {
+          audioRef.current.currentTime = 0;
+          audioRef.current.play().catch(() => {});
+        }
+
+        const message = newOrders.length === 1
+          ? `Pesanan baru #${String((newOrders[0] as any).order_code ?? (newOrders[0] as any).orderCode ?? newOrders[0].id)} masuk!`
+          : `${newOrders.length} pesanan baru masuk!`;
+
+        showCashierNotification(message);
+        Toast.fire({ icon: 'info', title: message, topLayer: true });
+      }
+
+      ordersRef.current = nextOrders;
+      ordersLoadedRef.current = true;
+      setOrders(nextOrders);
     } catch (error) {
       console.error('[CASHIER_ORDERS_FETCH_ERROR]', error);
     }
-  }, [isAuthenticated, resetSession, slug]);
+  }, [isAuthenticated, resetSession, showCashierNotification, slug]);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -870,6 +1029,14 @@ export function CashierProvider({ children }: { children: ReactNode }) {
     const timer = window.setInterval(fetchOrders, 5000);
     return () => window.clearInterval(timer);
   }, [fetchOrders, isAuthenticated]);
+
+  useEffect(() => {
+    return () => {
+      if (notificationTimerRef.current !== null) {
+        window.clearTimeout(notificationTimerRef.current);
+      }
+    };
+  }, []);
 
   const fetchTables = useCallback(async (): Promise<any[]> => {
     if (!slug || !isAuthenticated) return [];
@@ -992,63 +1159,17 @@ export function CashierProvider({ children }: { children: ReactNode }) {
       }
 
       if (newStatus === 'ready') {
-        const rawTableId =
-          (current as any).table_number ??
-          (current as any).tableNumber ??
-          (current as any).table_id ??
-          (current as any).tableId;
-        const tableId = Number(rawTableId ?? 0);
-        const freshTables = await fetchTables();
-        const table = freshTables.find((item) => Number(item.id) === tableId);
-        const tableName = String(
-          table?.table_name || table?.tableName || `Meja ${tableId || '-'}`,
-        );
-        const deviceOnline = Boolean(table?.iot_online);
-
-        let soundPager = false;
-
-        if (tableId > 0 && deviceOnline) {
-          const result = await Swal.fire({
-            icon: 'question',
-            title: 'Tandai Siap Disajikan?',
-            html: `<b>${tableName}</b><br><span style="font-size:13px;color:#78716c">Pilih apakah pager meja juga dibunyikan.</span>`,
-            showCancelButton: true,
-            showDenyButton: true,
-            confirmButtonColor: '#111111',
-            denyButtonColor: '#57534E',
-            cancelButtonColor: '#A8A29E',
-            confirmButtonText: 'Ready + Bunyikan Pager',
-            denyButtonText: 'Ready Tanpa Bunyi',
-            cancelButtonText: 'Batal',
-          });
-
-          if (result.isDismissed) return;
-          soundPager = result.isConfirmed;
-        } else {
-          const result = await Swal.fire({
-            icon: 'info',
-            title: 'Tandai Siap Disajikan?',
-            text:
-              tableId > 0
-                ? `${tableName} tidak memiliki device IoT online. Order akan Ready tanpa pager.`
-                : 'Order tidak terhubung ke meja fisik. Order akan Ready tanpa pager.',
-            showCancelButton: true,
-            confirmButtonColor: '#111111',
-            cancelButtonColor: '#A8A29E',
-            confirmButtonText: 'Ya, Tandai Ready',
-            cancelButtonText: 'Batal',
-          });
-
-          if (!result.isConfirmed) return;
-        }
-
-        await executeUpdate(orderId, newStatus, newPaymentStatus, { soundPager });
+        Toast.fire({
+          icon: 'info',
+          title: 'Status Ready ditentukan Kitchen setelah seluruh item selesai.',
+          topLayer: true,
+        });
         return;
       }
 
       await executeUpdate(orderId, newStatus, newPaymentStatus);
     },
-    [executeUpdate, fetchTables, orders],
+    [executeUpdate, orders],
   );
 
   const closeCashPayment = useCallback(() => {
@@ -1712,6 +1833,7 @@ export function CashierProvider({ children }: { children: ReactNode }) {
       todayOrderCount: todayOrders.length,
       todayRevenue,
       notification,
+      kitchenUpdates,
       tables,
       isLoadingTables,
       cashPaymentOrder,
@@ -1769,6 +1891,7 @@ export function CashierProvider({ children }: { children: ReactNode }) {
       isVerifying,
       logout,
       notification,
+      kitchenUpdates,
       orderCounts,
       orders,
       printerSettings,

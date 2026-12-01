@@ -276,7 +276,7 @@ async function getOptionalAuthPayload(): Promise<OptionalAuthPayload | null> {
 
     const token =
       cookieStore.get(
-        'ekasir_session',
+        'kaloopos',
       )?.value;
 
     if (!token) {

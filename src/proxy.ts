@@ -3,7 +3,7 @@ import type { NextRequest } from 'next/server';
 import { jwtVerify } from 'jose';
 
 const SECRET_KEY = new TextEncoder().encode(
-  process.env.JWT_SECRET || 'rahasia-super-aman-evokasir-2026',
+  process.env.JWT_SECRET || 'rahasia-super-aman-kaloopos-2026',
 );
 
 type ProtectedArea =
@@ -132,69 +132,9 @@ function getHomeForRole(
 export async function proxy(
   request: NextRequest,
 ) {
-  const hostname =
-    (
-      request.headers.get('host') ||
-      ''
-    )
-      .split(':')[0]
-      .toLowerCase();
-
-  const pathname =
-    request.nextUrl.pathname;
-
-  const isApiHost =
-    hostname === 'api.kalooposlocal.test' ||
-    hostname === 'api.kaloopos.com';
-
-  /*
-   * ============================================================
-   * MOBILE API SUBDOMAIN
-   * ============================================================
-   *
-   * Public URL:
-   *   api.kaloopos.com/v1/...
-   *
-   * Internal Next.js route:
-   *   /api/mobile/v1/...
-   *
-   * Local:
-   *   api.kalooposlocal.test:3000/v1/...
-   */
-  if (isApiHost) {
-    if (
-      pathname === '/v1' ||
-      pathname.startsWith('/v1/')
-    ) {
-      const rewriteUrl =
-        request.nextUrl.clone();
-
-      rewriteUrl.pathname =
-        `/api/mobile${pathname}`;
-
-      return NextResponse.rewrite(
-        rewriteUrl,
-      );
-    }
-
-    /*
-     * Compatibility/testing:
-     * route internal lama tetap dapat diakses langsung
-     * dari API host bila memang dipanggil seperti ini:
-     *
-     * /api/mobile/v1/...
-     */
-    if (
-      pathname === '/api/mobile/v1' ||
-      pathname.startsWith('/api/mobile/v1/')
-    ) {
-      return NextResponse.next();
-    }
-  }
-
   const parsed =
     parseProtectedPath(
-      pathname,
+      request.nextUrl.pathname,
     );
 
   if (!parsed) {
@@ -203,7 +143,7 @@ export async function proxy(
 
   const token =
     request.cookies.get(
-      'ekasir_session',
+      'kaloopos',
     )?.value;
 
   if (!token) {
@@ -250,7 +190,7 @@ export async function proxy(
         );
 
       response.cookies.delete(
-        'ekasir_session',
+        'kaloopos',
       );
 
       return response;
@@ -453,7 +393,7 @@ export async function proxy(
       );
 
     response.cookies.delete(
-      'ekasir_session',
+      'kaloopos',
     );
 
     return response;
@@ -478,21 +418,5 @@ export const config = {
 
     '/:slug/cashier/:path*',
     '/:slug/kitchen/:path*',
-
-    /*
-     * Public mobile API pada api.kaloopos.com.
-     *
-     * /v1/*
-     * ->
-     * /api/mobile/v1/*
-     */
-    '/v1',
-    '/v1/:path*',
-
-    /*
-     * Compatibility/testing direct internal mobile API.
-     */
-    '/api/mobile/v1',
-    '/api/mobile/v1/:path*',
   ],
 };

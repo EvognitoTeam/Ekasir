@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     // Set Cookie
     const response = NextResponse.json({ success: true, message: 'Login berhasil.' });
     response.cookies.set({
-      name: 'ekasir_session',
+      name: 'kaloopos',
       value: token,
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

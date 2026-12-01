@@ -23,12 +23,16 @@ import {
   CircleDot,
   Copy,
   Edit3,
+  Download,
+  FileArchive,
   Loader2,
   MonitorSmartphone,
   Plus,
+  QrCode,
   RefreshCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   Store,
   Unlink,
   Users,
@@ -40,6 +44,10 @@ import {
 import type {
   LucideIcon,
 } from 'lucide-react';
+
+import JSZip from "jszip";
+import QRCode from "qrcode";
+import { QRCodeSVG } from "qrcode.react";
 
 import {
   useLanguageStore,
@@ -115,6 +123,16 @@ type TableStatusFilter =
   | "1"
   | "2"
   | "3";
+
+type QrTemplateId =
+  | "clean"
+  | "sage"
+  | "dark"
+  | "tent";
+
+type QrScope =
+  | "single"
+  | "all";
 
 const copy = {
   id: {
@@ -717,6 +735,57 @@ export default function TableAdminClient({
   ] =
     useState(
       "",
+    );
+
+  const [
+    qrOpen,
+    setQrOpen,
+  ] =
+    useState(
+      false,
+    );
+
+  const [
+    qrScope,
+    setQrScope,
+  ] =
+    useState<QrScope>(
+      "all",
+    );
+
+  const [
+    qrBulkMode,
+    setQrBulkMode,
+  ] =
+    useState<
+      "active" |
+      "all"
+    >(
+      "active",
+    );
+
+  const [
+    qrTable,
+    setQrTable,
+  ] =
+    useState<TableRow | null>(
+      null,
+    );
+
+  const [
+    qrTemplate,
+    setQrTemplate,
+  ] =
+    useState<QrTemplateId>(
+      "clean",
+    );
+
+  const [
+    qrDownloading,
+    setQrDownloading,
+  ] =
+    useState(
+      false,
     );
 
   const [
@@ -1514,6 +1583,581 @@ export default function TableAdminClient({
       }
     };
 
+  const getQrUrl =
+    (
+      table:
+        TableRow,
+    ) => {
+      const origin =
+        typeof window !== "undefined"
+          ? window.location.origin
+          : (process.env.NEXT_PUBLIC_BASE_URL || "");
+
+      const customerBase =
+        table.branch_slug
+          ? `/${slug}/${table.branch_slug}`
+          : `/${slug}`;
+
+      return `${origin}${customerBase}/menu?tableCode=${encodeURIComponent(
+        table.table_code,
+      )}`;
+    };
+
+  const openQr =
+    (
+      scope:
+        QrScope,
+      table?:
+        TableRow,
+    ) => {
+      setQrScope(
+        scope,
+      );
+
+      if (scope === "all") {
+        setQrBulkMode(
+          "active",
+        );
+      }
+
+      setQrTable(
+        table ??
+          null,
+      );
+
+      setQrOpen(
+        true,
+      );
+    };
+
+  const generateQrPoster =
+    async (
+      table:
+        TableRow,
+      template:
+        QrTemplateId,
+    ) => {
+      const size =
+        template === "tent"
+          ? { width: 1200, height: 1700 }
+          : { width: 1200, height: 1500 };
+
+      const canvas =
+        document.createElement(
+          "canvas",
+        );
+
+      canvas.width =
+        size.width;
+      canvas.height =
+        size.height;
+
+      const ctx =
+        canvas.getContext(
+          "2d",
+        );
+
+      if (!ctx) {
+        throw new Error(
+          "Canvas tidak tersedia.",
+        );
+      }
+
+      const palette =
+        template === "dark"
+          ? {
+              background: "#11110f",
+              panel: "#1d1d1a",
+              text: "#ffffff",
+              muted: "#aaa99f",
+              accent: "#d7f64b",
+              qrBackground: "#ffffff",
+              qrForeground: "#11110f",
+            }
+          : template === "sage"
+            ? {
+                background: "#eef2e8",
+                panel: "#ffffff",
+                text: "#153d2d",
+                muted: "#6f776e",
+                accent: "#153d2d",
+                qrBackground: "#ffffff",
+                qrForeground: "#153d2d",
+              }
+            : template === "tent"
+              ? {
+                  background: "#f5f2e9",
+                  panel: "#ffffff",
+                  text: "#161612",
+                  muted: "#777469",
+                  accent: "#153d2d",
+                  qrBackground: "#ffffff",
+                  qrForeground: "#161612",
+                }
+              : {
+                  background: "#f7f7f4",
+                  panel: "#ffffff",
+                  text: "#151513",
+                  muted: "#777771",
+                  accent: "#151513",
+                  qrBackground: "#ffffff",
+                  qrForeground: "#151513",
+                };
+
+      ctx.fillStyle =
+        palette.background;
+      ctx.fillRect(
+        0,
+        0,
+        size.width,
+        size.height,
+      );
+
+      const margin =
+        72;
+
+      const panelX =
+        margin;
+      const panelY =
+        margin;
+      const panelW =
+        size.width -
+        margin * 2;
+      const panelH =
+        size.height -
+        margin * 2;
+
+      ctx.fillStyle =
+        palette.panel;
+      drawRoundedRect(
+        ctx,
+        panelX,
+        panelY,
+        panelW,
+        panelH,
+        54,
+      );
+      ctx.fill();
+
+      if (
+        template ===
+        "sage"
+      ) {
+        ctx.fillStyle =
+          palette.accent;
+        drawRoundedRect(
+          ctx,
+          panelX,
+          panelY,
+          panelW,
+          170,
+          54,
+        );
+        ctx.fill();
+      }
+
+      if (
+        template ===
+        "dark"
+      ) {
+        ctx.fillStyle =
+          palette.accent;
+        ctx.fillRect(
+          panelX,
+          panelY,
+          14,
+          panelH,
+        );
+      }
+
+      ctx.textAlign =
+        "center";
+
+      ctx.fillStyle =
+        template === "sage"
+          ? "#ffffff"
+          : palette.text;
+      ctx.font =
+        "800 34px Arial, sans-serif";
+      ctx.fillText(
+        "KALOO POS",
+        size.width / 2,
+        template === "sage"
+          ? 150
+          : 155,
+      );
+
+      ctx.fillStyle =
+        palette.text;
+      ctx.font =
+        template === "tent"
+          ? "800 76px Arial, sans-serif"
+          : "800 68px Arial, sans-serif";
+      ctx.fillText(
+        table.table_name,
+        size.width / 2,
+        template === "sage"
+          ? 285
+          : 270,
+        panelW - 140,
+      );
+
+      ctx.fillStyle =
+        palette.muted;
+      ctx.font =
+        "700 26px Arial, sans-serif";
+      ctx.fillText(
+        locale === "id"
+          ? "Scan untuk pesan dari meja ini"
+          : "Scan to order from this table",
+        size.width / 2,
+        template === "tent"
+          ? 350
+          : 340,
+        panelW - 160,
+      );
+
+      const qrDataUrl =
+        await QRCode.toDataURL(
+          getQrUrl(
+            table,
+          ),
+          {
+            width: 760,
+            margin: 1,
+            errorCorrectionLevel: "H",
+            color: {
+              dark: palette.qrForeground,
+              light: palette.qrBackground,
+            },
+          },
+        );
+
+      const qrImage =
+        await loadCanvasImage(
+          qrDataUrl,
+        );
+
+      const qrBoxSize =
+        template === "tent"
+          ? 760
+          : 720;
+      const qrBoxX =
+        (size.width -
+          qrBoxSize) /
+        2;
+      const qrBoxY =
+        template === "tent"
+          ? 440
+          : 410;
+
+      ctx.fillStyle =
+        palette.qrBackground;
+      drawRoundedRect(
+        ctx,
+        qrBoxX - 34,
+        qrBoxY - 34,
+        qrBoxSize + 68,
+        qrBoxSize + 68,
+        42,
+      );
+      ctx.fill();
+
+      ctx.drawImage(
+        qrImage,
+        qrBoxX,
+        qrBoxY,
+        qrBoxSize,
+        qrBoxSize,
+      );
+
+      const bottomY =
+        qrBoxY +
+        qrBoxSize +
+        118;
+
+      ctx.fillStyle =
+        palette.text;
+      ctx.font =
+        "800 30px Arial, sans-serif";
+      ctx.fillText(
+        table.branch_name ||
+          (locale === "id"
+            ? "Outlet Utama"
+            : "Main Outlet"),
+        size.width / 2,
+        bottomY,
+        panelW - 180,
+      );
+
+      ctx.fillStyle =
+        palette.muted;
+      ctx.font =
+        "700 23px Arial, sans-serif";
+      ctx.fillText(
+        `${locale === "id" ? "Kode meja" : "Table code"}: ${table.table_code}`,
+        size.width / 2,
+        bottomY + 48,
+      );
+
+      if (
+        template ===
+        "tent"
+      ) {
+        ctx.fillStyle =
+          palette.accent;
+        ctx.font =
+          "800 28px Arial, sans-serif";
+        ctx.fillText(
+          locale === "id"
+            ? "SCAN  •  PESAN  •  BAYAR"
+            : "SCAN  •  ORDER  •  PAY",
+          size.width / 2,
+          size.height - 170,
+        );
+      } else {
+        ctx.fillStyle =
+          palette.muted;
+        ctx.font =
+          "600 20px Arial, sans-serif";
+        ctx.fillText(
+          locale === "id"
+            ? "Arahkan kamera ke QR untuk membuka menu"
+            : "Point your camera at the QR to open the menu",
+          size.width / 2,
+          size.height - 150,
+          panelW - 180,
+        );
+      }
+
+      return canvas;
+    };
+
+  const downloadSingleQr =
+    async (
+      table:
+        TableRow,
+    ) => {
+      if (
+        qrDownloading
+      ) {
+        return;
+      }
+
+      setQrDownloading(
+        true,
+      );
+
+      try {
+        const canvas =
+          await generateQrPoster(
+            table,
+            qrTemplate,
+          );
+
+        const link =
+          document.createElement(
+            "a",
+          );
+
+        link.download =
+          `QR_${safeFileName(
+            table.table_name,
+          )}_${qrTemplate}.png`;
+        link.href =
+          canvas.toDataURL(
+            "image/png",
+          );
+        link.click();
+
+        Toast.fire({
+          icon: "success",
+          title:
+            locale === "id"
+              ? "QR meja berhasil diunduh."
+              : "Table QR downloaded.",
+        });
+      } catch (error) {
+        console.error(
+          "[TABLE_QR_DOWNLOAD_ERROR]",
+          error,
+        );
+
+        Toast.fire({
+          icon: "error",
+          title:
+            locale === "id"
+              ? "Gagal membuat QR meja."
+              : "Failed to create table QR.",
+        });
+      } finally {
+        setQrDownloading(
+          false,
+        );
+      }
+    };
+
+  const downloadAllQr =
+    async () => {
+      if (
+        qrDownloading ||
+        !tables.length
+      ) {
+        return;
+      }
+
+      setQrDownloading(
+        true,
+      );
+
+      try {
+        let exportTables =
+          tables;
+
+        if (qrBulkMode === "all") {
+          const response =
+            await fetch(
+              `/api/pos/tables?slug=${encodeURIComponent(
+                slug,
+              )}&branch_id=all`,
+              {
+                cache: "no-store",
+                credentials: "include",
+              },
+            );
+
+          const result =
+            await response.json();
+
+          if (
+            !response.ok ||
+            !result.success
+          ) {
+            throw new Error(
+              result.message ||
+                t.loadError,
+            );
+          }
+
+          exportTables =
+            Array.isArray(
+              result.data,
+            )
+              ? result.data as TableRow[]
+              : [];
+        }
+
+        if (!exportTables.length) {
+          throw new Error(
+            locale === "id"
+              ? "Belum ada meja untuk diunduh."
+              : "No tables are available to download.",
+          );
+        }
+
+        const zip =
+          new JSZip();
+
+        const outletName =
+          qrBulkMode === "all"
+            ? (locale === "id"
+                ? "Semua Outlet"
+                : "All Outlets")
+            : activeBranch === "main"
+              ? (locale === "id"
+                  ? "Outlet Utama"
+                  : "Main Outlet")
+              : (branches.find(
+                  (branch) =>
+                    String(
+                      branch.id,
+                    ) ===
+                    activeBranch,
+                )?.name ||
+                "Outlet");
+
+        const folder =
+          zip.folder(
+            `QR_${safeFileName(
+              outletName,
+            )}`,
+          );
+
+        for (
+          const table of
+          exportTables
+        ) {
+          const canvas =
+            await generateQrPoster(
+              table,
+              qrTemplate,
+            );
+
+          const blob =
+            await canvasToBlob(
+              canvas,
+            );
+
+          folder?.file(
+            `QR_${safeFileName(
+              table.table_name,
+            )}_${table.table_code}_${qrTemplate}.png`,
+            blob,
+          );
+        }
+
+        const output =
+          await zip.generateAsync({
+            type: "blob",
+          });
+
+        const url =
+          URL.createObjectURL(
+            output,
+          );
+        const link =
+          document.createElement(
+            "a",
+          );
+
+        link.href =
+          url;
+        link.download =
+          `QR_Meja_${safeFileName(
+            outletName,
+          )}_${qrTemplate}.zip`;
+        link.click();
+        URL.revokeObjectURL(
+          url,
+        );
+
+        Toast.fire({
+          icon: "success",
+          title:
+            locale === "id"
+              ? `${exportTables.length} QR meja berhasil diunduh.`
+              : `${exportTables.length} table QR files downloaded.`,
+        });
+      } catch (error) {
+        console.error(
+          "[TABLE_QR_BULK_DOWNLOAD_ERROR]",
+          error,
+        );
+
+        Toast.fire({
+          icon: "error",
+          title:
+            locale === "id"
+              ? "Gagal membuat paket QR meja."
+              : "Failed to create table QR package.",
+        });
+      } finally {
+        setQrDownloading(
+          false,
+        );
+      }
+    };
+
   const copyCode =
     async (
       code:
@@ -1557,85 +2201,90 @@ export default function TableAdminClient({
   return (
     <div className="space-y-6 pb-16">
       {/* HEADER */}
-      <section className="flex flex-col gap-5 border-b border-black/[0.08] pb-7 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.18em] text-black/30">
-            <Armchair
-              size={
-                13
-              }
-            />
+      <section className="relative overflow-hidden rounded-[30px] bg-[#11110f] px-6 py-7 text-white shadow-sm sm:px-8 sm:py-8">
+        <div className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-white/[0.04]" />
+        <div className="pointer-events-none absolute -bottom-28 right-28 h-56 w-56 rounded-full bg-[#d7f64b]/[0.05]" />
 
-            {
-              t.eyebrow
-            }
+        <div className="relative flex flex-col gap-7 xl:flex-row xl:items-end xl:justify-between">
+          <div className="max-w-2xl">
+            <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-[0.18em] text-white/45">
+              <Armchair size={14} />
+              {t.eyebrow}
+            </div>
+
+            <h2 className="mt-4 text-4xl font-semibold tracking-[-0.055em] sm:text-5xl">
+              {t.title}
+            </h2>
+
+            <p className="mt-4 max-w-xl text-sm leading-6 text-white/55 sm:text-[15px]">
+              {t.subtitle}
+            </p>
+
+            <div className="mt-6 flex flex-wrap gap-2">
+              <span className="rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[11px] font-bold text-white/65">
+                {tables.length} {t.tables}
+              </span>
+              <span className="rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[11px] font-bold text-white/65">
+                {totalCapacity} {t.people}
+              </span>
+              <span className="rounded-full border border-white/10 bg-white/[0.06] px-3 py-1.5 text-[11px] font-bold text-white/65">
+                {activeBranch === "main"
+                  ? t.main
+                  : branches.find((branch) => String(branch.id) === activeBranch)?.name || t.main}
+              </span>
+            </div>
           </div>
 
-          <h2 className="mt-3 text-4xl font-semibold tracking-[-0.055em] sm:text-5xl">
-            {
-              t.title
-            }
-          </h2>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void handleRefresh()}
+              disabled={refreshing}
+              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/12 bg-white/[0.06] px-4 text-xs font-extrabold text-white transition hover:bg-white/[0.1] disabled:opacity-50"
+            >
+              <RefreshCw size={14} className={refreshing ? "animate-spin" : ""} />
+              {refreshing ? t.refreshing : t.refresh}
+            </button>
 
-          <p className="mt-3 max-w-2xl text-sm leading-6 text-black/40">
-            {
-              t.subtitle
-            }
-          </p>
-        </div>
+            <button
+              type="button"
+              onClick={() => openQr("all")}
+              disabled={!tables.length}
+              className="inline-flex h-12 items-center gap-2 rounded-2xl border border-white/12 bg-white px-4 text-xs font-extrabold text-black transition hover:bg-[#f4f4ef] disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <QrCode size={15} />
+              {locale === "id" ? "Unduh semua QR" : "Download all QR"}
+            </button>
 
-        <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={() =>
-              void handleRefresh()
-            }
-            disabled={
-              refreshing
-            }
-            className="inline-flex h-11 items-center gap-2 rounded-xl border border-black/[0.08] bg-white px-4 text-xs font-extrabold shadow-sm transition hover:border-black/20 disabled:opacity-50"
-          >
-            <RefreshCw
-              size={
-                14
-              }
-              className={
-                refreshing
-                  ? "animate-spin"
-                  : ""
-              }
-            />
-
-            {
-              refreshing
-                ? t.refreshing
-                : t.refresh
-            }
-          </button>
-
-          <button
-            type="button"
-            onClick={
-              openAdd
-            }
-            className="inline-flex h-11 items-center gap-2 rounded-xl bg-black px-4 text-xs font-extrabold text-white transition hover:bg-[#262626]"
-          >
-            <Plus
-              size={
-                14
-              }
-            />
-
-            {
-              t.addTables
-            }
-          </button>
+            <button
+              type="button"
+              onClick={openAdd}
+              className="inline-flex h-12 items-center gap-2 rounded-2xl bg-[#d7f64b] px-4 text-xs font-extrabold text-[#11110f] transition hover:brightness-105"
+            >
+              <Plus size={15} />
+              {t.addTables}
+            </button>
+          </div>
         </div>
       </section>
 
       {/* BRANCH */}
-      <section className="overflow-x-auto">
-        <div className="flex min-w-max gap-2">
+      <section className="rounded-[24px] border border-black/[0.08] bg-white p-4 sm:p-5">
+        <div className="mb-4 flex items-center justify-between gap-4">
+          <div>
+            <p className="text-xs font-extrabold text-black">
+              {locale === "id" ? "Konteks outlet" : "Outlet context"}
+            </p>
+            <p className="mt-1 text-[11px] leading-4 text-black/40">
+              {locale === "id"
+                ? "Daftar meja dan unduhan QR mengikuti outlet yang sedang dipilih."
+                : "Table inventory and QR downloads follow the currently selected outlet."}
+            </p>
+          </div>
+          <Store size={17} className="text-black/25" />
+        </div>
+        <div className="overflow-x-auto">
+          <div className="flex min-w-max gap-2">
           <BranchButton
             active={
               activeBranch ===
@@ -1680,6 +2329,7 @@ export default function TableAdminClient({
               />
             ),
           )}
+          </div>
         </div>
       </section>
 
@@ -1792,7 +2442,7 @@ export default function TableAdminClient({
         <div className="relative">
           <Search
             size={
-              15
+              16
             }
             className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-black/25"
           />
@@ -1819,7 +2469,7 @@ export default function TableAdminClient({
         <span className="relative block">
           <SlidersHorizontal
             size={
-              13
+              14
             }
             className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-black/25"
           />
@@ -2134,6 +2784,25 @@ export default function TableAdminClient({
                       <button
                         type="button"
                         onClick={() =>
+                          openQr(
+                            "single",
+                            table,
+                          )
+                        }
+                        className="inline-flex h-9 items-center gap-2 rounded-xl border border-black/[0.08] bg-[#f7f7f4] px-3 text-[10px] font-extrabold text-black/60 transition hover:border-black/20 hover:bg-white hover:text-black"
+                      >
+                        <QrCode
+                          size={
+                            12
+                          }
+                        />
+
+                        QR
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
                           openEdit(
                             table,
                           )
@@ -2195,6 +2864,401 @@ export default function TableAdminClient({
           </div>
         )}
       </section>
+
+      {/* QR DOWNLOAD STUDIO */}
+      <AnimatePresence>
+        {qrOpen && (
+          <>
+            <motion.button
+              type="button"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() =>
+                !qrDownloading &&
+                setQrOpen(
+                  false,
+                )
+              }
+              className="fixed inset-0 z-[90] bg-black/50 backdrop-blur-[3px]"
+            />
+
+            <motion.div
+              initial={{ opacity: 0, y: 24, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 24, scale: 0.98 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-x-4 top-1/2 z-[100] mx-auto max-h-[90vh] w-[calc(100%-2rem)] max-w-5xl -translate-y-1/2 overflow-y-auto rounded-[30px] bg-[#f7f7f4] shadow-2xl"
+            >
+              <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-black/[0.08] bg-white/95 px-5 py-5 backdrop-blur sm:px-6">
+                <div>
+                  <div className="flex items-center gap-2 text-[10px] font-extrabold uppercase tracking-[0.16em] text-black/35">
+                    <QrCode size={13} />
+                    QR Ordering Studio
+                  </div>
+                  <h3 className="mt-2 text-2xl font-semibold tracking-[-0.04em] text-black">
+                    {qrScope === "single"
+                      ? locale === "id"
+                        ? "Unduh QR meja"
+                        : "Download table QR"
+                      : locale === "id"
+                        ? "Unduh semua QR meja"
+                        : "Download all table QR"}
+                  </h3>
+                  <p className="mt-1 max-w-xl text-xs leading-5 text-black/40">
+                    {qrScope === "single"
+                      ? locale === "id"
+                        ? "Pilih template lalu unduh poster QR resolusi tinggi untuk meja ini."
+                        : "Choose a template and download a high-resolution QR poster for this table."
+                      : locale === "id"
+                        ? "Pilih cakupan meja dan template. Setiap QR dibuat sebagai PNG resolusi tinggi lalu dikemas dalam satu ZIP."
+                        : "Choose the table scope and template. Each QR is rendered as a high-resolution PNG and packed into one ZIP."}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() =>
+                    setQrOpen(
+                      false,
+                    )
+                  }
+                  disabled={qrDownloading}
+                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-black/[0.08] bg-white text-black/50 transition hover:text-black disabled:opacity-40"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div className="grid gap-6 p-5 sm:p-6 lg:grid-cols-[1.1fr_0.9fr]">
+                <div>
+                  {qrScope === "all" && (
+                    <div className="mb-5 rounded-[22px] border border-black/[0.08] bg-white p-4">
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.14em] text-black/35">
+                        {locale === "id" ? "Cakupan unduhan" : "Download scope"}
+                      </p>
+                      <div className="mt-3 grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setQrBulkMode("active")}
+                          className={[
+                            "rounded-2xl border px-3 py-3 text-left transition",
+                            qrBulkMode === "active"
+                              ? "border-black bg-black text-white"
+                              : "border-black/[0.08] bg-[#f7f7f4] text-black",
+                          ].join(" ")}
+                        >
+                          <p className="text-xs font-extrabold">
+                            {locale === "id" ? "Outlet aktif" : "Active outlet"}
+                          </p>
+                          <p className={`mt-1 text-[10px] ${qrBulkMode === "active" ? "text-white/45" : "text-black/35"}`}>
+                            {tables.length} {t.tables}
+                          </p>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setQrBulkMode("all")}
+                          className={[
+                            "rounded-2xl border px-3 py-3 text-left transition",
+                            qrBulkMode === "all"
+                              ? "border-black bg-black text-white"
+                              : "border-black/[0.08] bg-[#f7f7f4] text-black",
+                          ].join(" ")}
+                        >
+                          <p className="text-xs font-extrabold">
+                            {locale === "id" ? "Semua outlet" : "All outlets"}
+                          </p>
+                          <p className={`mt-1 text-[10px] ${qrBulkMode === "all" ? "text-white/45" : "text-black/35"}`}>
+                            {locale === "id" ? "Seluruh meja mitra" : "Every table in this business"}
+                          </p>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="mb-3 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-black/35">
+                        {locale === "id" ? "Pilih template" : "Choose template"}
+                      </p>
+                      <p className="mt-1 text-xs text-black/40">
+                        {locale === "id"
+                          ? "Template yang dipilih digunakan untuk semua file yang diunduh."
+                          : "The selected template will be used for every downloaded file."}
+                      </p>
+                    </div>
+                    <Sparkles size={17} className="text-black/25" />
+                  </div>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {([
+                      {
+                        id: "clean" as QrTemplateId,
+                        name: "Clean",
+                        description:
+                          locale === "id"
+                            ? "Putih minimal, cocok untuk semua interior."
+                            : "Minimal white layout for any interior.",
+                        previewClass: "bg-white text-black border-black/[0.08]",
+                        accentClass: "bg-black",
+                      },
+                      {
+                        id: "sage" as QrTemplateId,
+                        name: "Sage",
+                        description:
+                          locale === "id"
+                            ? "Nuansa hijau lembut dengan header brand."
+                            : "Soft sage palette with branded header.",
+                        previewClass: "bg-[#eef2e8] text-[#153d2d] border-[#d8e0d2]",
+                        accentClass: "bg-[#153d2d]",
+                      },
+                      {
+                        id: "dark" as QrTemplateId,
+                        name: "Dark",
+                        description:
+                          locale === "id"
+                            ? "Kontras tinggi untuk meja dan venue gelap."
+                            : "High contrast for dark tables and venues.",
+                        previewClass: "bg-[#11110f] text-white border-black",
+                        accentClass: "bg-[#d7f64b]",
+                      },
+                      {
+                        id: "tent" as QrTemplateId,
+                        name: "Table Tent",
+                        description:
+                          locale === "id"
+                            ? "Poster tinggi untuk holder atau standing card."
+                            : "Tall poster for holders and standing cards.",
+                        previewClass: "bg-[#f5f2e9] text-black border-[#e5dfcf]",
+                        accentClass: "bg-[#153d2d]",
+                      },
+                    ]).map((template) => {
+                      const selected =
+                        qrTemplate ===
+                        template.id;
+
+                      return (
+                        <button
+                          key={template.id}
+                          type="button"
+                          onClick={() =>
+                            setQrTemplate(
+                              template.id,
+                            )
+                          }
+                          className={[
+                            "rounded-[22px] border p-3 text-left transition",
+                            selected
+                              ? "border-black bg-black/[0.025] ring-2 ring-black/10"
+                              : "border-black/[0.08] bg-white hover:border-black/20",
+                          ].join(" ")}
+                        >
+                          <div
+                            className={[
+                              "relative h-28 overflow-hidden rounded-[16px] border p-3",
+                              template.previewClass,
+                            ].join(" ")}
+                          >
+                            <div className="flex items-center justify-between">
+                              <span className="text-[8px] font-black tracking-[0.16em]">
+                                KALOO POS
+                              </span>
+                              {selected && (
+                                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black text-white">
+                                  <Check size={10} />
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-3 flex items-end justify-between gap-3">
+                              <div>
+                                <div className="text-sm font-black">MEJA 01</div>
+                                <div className="mt-1 text-[8px] opacity-50">SCAN TO ORDER</div>
+                              </div>
+                              <div className="grid h-12 w-12 grid-cols-4 gap-[2px] rounded-md bg-white p-1.5">
+                                {Array.from({ length: 16 }).map((_, dotIndex) => (
+                                  <span
+                                    key={dotIndex}
+                                    className={`rounded-[1px] ${dotIndex % 3 === 0 || dotIndex % 5 === 0 ? "bg-black" : "bg-black/20"}`}
+                                  />
+                                ))}
+                              </div>
+                            </div>
+                            <span className={`absolute bottom-0 left-0 h-1.5 w-full ${template.accentClass}`} />
+                          </div>
+
+                          <div className="mt-3 flex items-start justify-between gap-3">
+                            <div>
+                              <p className="text-sm font-extrabold text-black">{template.name}</p>
+                              <p className="mt-1 text-[11px] leading-4 text-black/40">{template.description}</p>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div className="mt-4 rounded-[20px] border border-black/[0.08] bg-white p-4">
+                    <div className="flex items-start gap-3">
+                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#f1f1ed] text-black/45">
+                        <FileArchive size={16} />
+                      </span>
+                      <div>
+                        <p className="text-xs font-extrabold text-black">
+                          {qrScope === "all"
+                            ? locale === "id"
+                              ? "Bulk download dalam ZIP"
+                              : "Bulk download as ZIP"
+                            : locale === "id"
+                              ? "PNG resolusi tinggi"
+                              : "High-resolution PNG"}
+                        </p>
+                        <p className="mt-1 text-[11px] leading-4 text-black/40">
+                          {qrScope === "all"
+                            ? locale === "id"
+                              ? "Setiap meja tetap mendapat file PNG terpisah agar mudah dicetak atau dikirim ke percetakan."
+                              : "Every table receives its own PNG file for easy printing or sharing with a print shop."
+                            : locale === "id"
+                              ? "File dapat langsung digunakan untuk print, holder meja, atau acrylic table sign."
+                              : "The file is ready for print, table holders, or acrylic signs."}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="lg:sticky lg:top-28 lg:self-start">
+                  <p className="mb-3 text-[10px] font-extrabold uppercase tracking-[0.16em] text-black/35">
+                    {locale === "id" ? "Preview" : "Preview"}
+                  </p>
+
+                  {(() => {
+                    const previewTable =
+                      qrScope === "single"
+                        ? qrTable
+                        : tables[0] ?? null;
+
+                    if (!previewTable) {
+                      return (
+                        <div className="flex min-h-[420px] items-center justify-center rounded-[26px] border border-dashed border-black/[0.1] bg-white text-xs text-black/35">
+                          {locale === "id" ? "Belum ada meja untuk dipreview." : "No table available for preview."}
+                        </div>
+                      );
+                    }
+
+                    const dark =
+                      qrTemplate === "dark";
+                    const sage =
+                      qrTemplate === "sage";
+                    const tent =
+                      qrTemplate === "tent";
+
+                    return (
+                      <div
+                        className={[
+                          "mx-auto flex w-full max-w-[360px] flex-col items-center overflow-hidden rounded-[28px] border p-7 text-center shadow-sm",
+                          dark
+                            ? "border-black bg-[#11110f] text-white"
+                            : sage
+                              ? "border-[#d8e0d2] bg-[#eef2e8] text-[#153d2d]"
+                              : tent
+                                ? "border-[#e5dfcf] bg-[#f5f2e9] text-black"
+                                : "border-black/[0.08] bg-white text-black",
+                          tent ? "min-h-[520px] justify-between" : "",
+                        ].join(" ")}
+                      >
+                        <div className="w-full">
+                          <p
+                            className={[
+                              "text-[10px] font-black uppercase tracking-[0.24em]",
+                              dark ? "text-[#d7f64b]" : sage ? "text-[#153d2d]" : "text-black/45",
+                            ].join(" ")}
+                          >
+                            KALOO POS
+                          </p>
+                          <h4 className="mt-5 text-3xl font-black tracking-[-0.04em]">
+                            {previewTable.table_name}
+                          </h4>
+                          <p className={`mt-2 text-xs ${dark ? "text-white/50" : "opacity-45"}`}>
+                            {locale === "id" ? "Scan untuk pesan dari meja ini" : "Scan to order from this table"}
+                          </p>
+                        </div>
+
+                        <div className="my-7 rounded-[24px] bg-white p-4 shadow-sm">
+                          <QRCodeSVG
+                            value={getQrUrl(previewTable)}
+                            size={220}
+                            level="H"
+                            bgColor="#ffffff"
+                            fgColor={dark ? "#11110f" : sage ? "#153d2d" : "#151513"}
+                          />
+                        </div>
+
+                        <div className="w-full">
+                          <p className="text-sm font-extrabold">
+                            {previewTable.branch_name || (locale === "id" ? "Outlet Utama" : "Main Outlet")}
+                          </p>
+                          <p className={`mt-1 font-mono text-[11px] font-bold ${dark ? "text-white/45" : "opacity-45"}`}>
+                            {previewTable.table_code}
+                          </p>
+                          {tent && (
+                            <div className="mt-6 rounded-full bg-[#153d2d] px-4 py-2.5 text-[10px] font-black uppercase tracking-[0.16em] text-white">
+                              {locale === "id" ? "Scan • Pesan • Bayar" : "Scan • Order • Pay"}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    disabled={
+                      qrDownloading ||
+                      (qrScope === "single" ? !qrTable : !tables.length)
+                    }
+                    onClick={() => {
+                      if (qrScope === "single") {
+                        if (qrTable) {
+                          void downloadSingleQr(qrTable);
+                        }
+                        return;
+                      }
+
+                      void downloadAllQr();
+                    }}
+                    className="mt-4 inline-flex h-13 w-full items-center justify-center gap-2 rounded-2xl bg-black px-5 text-sm font-extrabold text-white transition hover:bg-[#262626] disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    {qrDownloading ? (
+                      <Loader2 size={16} className="animate-spin" />
+                    ) : qrScope === "all" ? (
+                      <FileArchive size={16} />
+                    ) : (
+                      <Download size={16} />
+                    )}
+
+                    {qrDownloading
+                      ? locale === "id"
+                        ? "Membuat file..."
+                        : "Creating files..."
+                      : qrScope === "all"
+                        ? locale === "id"
+                          ? qrBulkMode === "all"
+                            ? "Unduh semua outlet (.ZIP)"
+                            : `Unduh ${tables.length} QR (.ZIP)`
+                          : qrBulkMode === "all"
+                            ? "Download all outlets (.ZIP)"
+                            : `Download ${tables.length} QR (.ZIP)`
+                        : locale === "id"
+                          ? "Unduh QR (.PNG)"
+                          : "Download QR (.PNG)"}
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
 
       {/* ADD DRAWER */}
       <SideDrawer
@@ -2556,6 +3620,137 @@ export default function TableAdminClient({
   );
 }
 
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  radius: number,
+) {
+  const safeRadius =
+    Math.min(
+      radius,
+      width / 2,
+      height / 2,
+    );
+
+  ctx.beginPath();
+  ctx.moveTo(
+    x + safeRadius,
+    y,
+  );
+  ctx.lineTo(
+    x + width - safeRadius,
+    y,
+  );
+  ctx.quadraticCurveTo(
+    x + width,
+    y,
+    x + width,
+    y + safeRadius,
+  );
+  ctx.lineTo(
+    x + width,
+    y + height - safeRadius,
+  );
+  ctx.quadraticCurveTo(
+    x + width,
+    y + height,
+    x + width - safeRadius,
+    y + height,
+  );
+  ctx.lineTo(
+    x + safeRadius,
+    y + height,
+  );
+  ctx.quadraticCurveTo(
+    x,
+    y + height,
+    x,
+    y + height - safeRadius,
+  );
+  ctx.lineTo(
+    x,
+    y + safeRadius,
+  );
+  ctx.quadraticCurveTo(
+    x,
+    y,
+    x + safeRadius,
+    y,
+  );
+  ctx.closePath();
+}
+
+function loadCanvasImage(
+  source: string,
+) {
+  return new Promise<HTMLImageElement>(
+    (resolve, reject) => {
+      const image =
+        new Image();
+
+      image.onload =
+        () =>
+          resolve(
+            image,
+          );
+      image.onerror =
+        () =>
+          reject(
+            new Error(
+              "Gagal memuat QR image.",
+            ),
+          );
+      image.src =
+        source;
+    },
+  );
+}
+
+function canvasToBlob(
+  canvas: HTMLCanvasElement,
+) {
+  return new Promise<Blob>(
+    (resolve, reject) => {
+      canvas.toBlob(
+        (blob) => {
+          if (blob) {
+            resolve(
+              blob,
+            );
+            return;
+          }
+
+          reject(
+            new Error(
+              "Gagal membuat file QR.",
+            ),
+          );
+        },
+        "image/png",
+        1,
+      );
+    },
+  );
+}
+
+function safeFileName(
+  value: string,
+) {
+  return value
+    .trim()
+    .replace(
+      /[^a-zA-Z0-9_-]+/g,
+      "_",
+    )
+    .replace(
+      /^_+|_+$/g,
+      "",
+    ) || "table";
+}
+
 function BranchButton({
   active,
   label,
@@ -2572,7 +3767,7 @@ function BranchButton({
         onClick
       }
       className={[
-        "inline-flex h-10 items-center gap-2 rounded-full border px-4 text-[11px] font-extrabold transition",
+        "inline-flex h-11 items-center gap-2 rounded-2xl border px-4 text-xs font-extrabold transition",
         active
           ? "border-black bg-black text-white"
           : "border-black/[0.08] bg-white text-black/45 hover:text-black",
@@ -2608,7 +3803,7 @@ function Metric({
   return (
     <div
       className={[
-        "rounded-[22px] border p-5",
+        "rounded-[24px] border p-5 sm:p-6",
         dark
           ? "border-black bg-black text-white"
           : "border-black/[0.08] bg-white text-black",
@@ -2618,7 +3813,7 @@ function Metric({
     >
       <div
         className={[
-          "flex h-9 w-9 items-center justify-center rounded-xl",
+          "flex h-10 w-10 items-center justify-center rounded-xl",
           dark
             ? "bg-white/10 text-white/65"
             : "bg-[#f3f3ef] text-black/40",
@@ -2635,7 +3830,7 @@ function Metric({
 
       <p
         className={[
-          "mt-6 text-[9px] font-extrabold uppercase tracking-[0.14em]",
+          "mt-6 text-[11px] font-extrabold uppercase tracking-[0.12em]",
           dark
             ? "text-white/35"
             : "text-black/30",
@@ -2648,7 +3843,7 @@ function Metric({
         }
       </p>
 
-      <p className="mt-1 text-2xl font-semibold tracking-[-0.04em]">
+      <p className="mt-1 text-3xl font-semibold tracking-[-0.04em]">
         {
           value
         }
@@ -2665,14 +3860,14 @@ function InfoBox({
   value: string;
 }) {
   return (
-    <div className="rounded-[14px] bg-[#f5f5f1] px-3 py-2.5">
-      <p className="text-[8px] font-extrabold uppercase tracking-[0.1em] text-black/25">
+    <div className="rounded-[16px] bg-[#f5f5f1] px-3.5 py-3">
+      <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-black/30">
         {
           label
         }
       </p>
 
-      <p className="mt-1 truncate text-[10px] font-extrabold text-black/55">
+      <p className="mt-1 truncate text-xs font-extrabold text-black/60">
         {
           value
         }

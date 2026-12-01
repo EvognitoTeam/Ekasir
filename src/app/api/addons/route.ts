@@ -13,7 +13,7 @@ const SECRET_KEY = new TextEncoder().encode(
 
 async function getAuthPayload() {
   const cookieStore = await cookies();
-  const token = cookieStore.get('ekasir_session')?.value;
+  const token = cookieStore.get('kaloopos')?.value;
   if (!token) return null;
   try {
     const verified = await jwtVerify(token, SECRET_KEY);
@@ -76,6 +76,7 @@ export async function POST(request: Request) {
         name: body.name,
         isRequired: Number(body.isRequired) || 0,
         maxSelected: Number(body.maxSelected) || 1,
+        group_type: body.groupType === 'variant' ? 'variant' : 'addon',
         createdAt: new Date()
       });
     } else {
@@ -113,6 +114,7 @@ export async function PUT(request: Request) {
         name: body.name,
         isRequired: Number(body.isRequired) || 0,
         maxSelected: Number(body.maxSelected) || 1,
+        group_type: body.groupType === 'variant' ? 'variant' : 'addon',
       }).where(and(...conds));
     } else {
       const conds = [eq(addons.id, Number(body.id)), eq(addons.mitra_id, Number(payload.mitraId))];

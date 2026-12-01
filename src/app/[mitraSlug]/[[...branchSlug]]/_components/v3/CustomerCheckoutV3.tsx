@@ -832,52 +832,22 @@ export default function CustomerCheckoutV3({
       cart.applyCouponManual(
         slug,
         {
-          id:
-            result.data.id,
-          code:
-            result.data.code ||
-            result.data
-              .coupon_code ||
-            normalized,
+          ...result.data,
+          id: result.data.id,
+          code: result.data.code || result.data.coupon_code || normalized,
+          coupon_code: result.data.coupon_code || result.data.code || normalized,
           type:
-            Number(
-              result.data
-                .discountRate ||
-                0,
-            ) > 0
+            Number(result.data.discountRate || result.data.discount_rate || 0) > 0
               ? "percentage"
               : "fixed",
           value:
-            Number(
-              result.data
-                .discountRate ||
-                0,
-            ) > 0
-              ? Number(
-                  result.data
-                    .discountRate,
-                )
-              : Number(
-                  result.data
-                    .discountPrice ||
-                    0,
-                ),
-          min_purchase:
-            result.data
-              .min_purchase ||
-            0,
-          max_discount:
-            result.data
-              .max_discount ||
-            0,
-          is_auto_apply:
-            result.data
-              .is_auto_apply ||
-            false,
-          applicable_items:
-            result.data
-              .applicable_items ||
-            [],
+            Number(result.data.discountRate || result.data.discount_rate || 0) > 0
+              ? Number(result.data.discountRate || result.data.discount_rate || 0)
+              : Number(result.data.discountPrice || result.data.discount_price || 0),
+          min_purchase: result.data.min_purchase || 0,
+          max_discount: result.data.max_discount || 0,
+          is_auto_apply: result.data.is_auto_apply || false,
+          applicable_items: result.data.applicable_items || result.data.target_product_ids || [],
         } as any,
       );
 

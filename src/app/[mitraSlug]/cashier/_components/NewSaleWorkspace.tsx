@@ -9,7 +9,7 @@ export default function NewSaleWorkspace() {
   const { slug, handlePOSSubmit } = useCashier();
 
   return (
-    <div className="h-full w-full bg-white">
+    <div className="cashier-new-sale-workspace h-full min-h-0 w-full bg-[#f4f5f1]">
       <CashierPOS
         onClose={() => router.push(`/${slug}/cashier/new-order`)}
         onSubmitOrder={async (order) => {

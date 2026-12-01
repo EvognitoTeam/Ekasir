@@ -46,6 +46,9 @@ export const branches = mysqlTable("branches", {
   name: varchar("name", { length: 255 }).notNull(),
   address: text("address"),
   phone: varchar("phone", { length: 50 }),
+  opening_time: varchar("opening_time", { length: 5 }),
+  closing_time: varchar("closing_time", { length: 5 }),
+  is_24_hours: boolean("is_24_hours").default(false).notNull(),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
   deletedAt: timestamp("deleted_at"),
@@ -139,6 +142,7 @@ export const addonCategories = mysqlTable('addon_categories', {
   name: varchar('name', { length: 255 }).notNull(),
   isRequired: int('is_required').default(0).notNull(),
   maxSelected: int('max_selected').default(1).notNull(),
+  group_type: varchar('group_type', { length: 20 }).default('addon').notNull(),
   createdAt: timestamp('created_at'),
   updatedAt: timestamp('updated_at'),
 });
@@ -174,6 +178,7 @@ export const orders = mysqlTable("orders", {
   phone_number: varchar("phone_number", { length: 255 }),
   table_number: bigint("table_number", { mode: "number", unsigned: true }),
   manual_table_info: varchar('manual_table_info', { length: 100 }),
+  total_person: int('total_person'),
   status: mysqlEnum("status", ['pending', 'completed', 'confirmed', 'preparing', 'ready', 'cancelled']).default('pending').notNull(),
   confirmedAt: timestamp("confirmed_at"),
   preparingAt: timestamp("preparing_at"),
@@ -243,8 +248,27 @@ export const orderItems = mysqlTable("order_items", {
   quantity: int("quantity").notNull(),
   notes: json("notes"),
   price: decimal("price", { precision: 10, scale: 0 }).notNull(),
+  kitchenReady: boolean("kitchen_ready").default(false).notNull(),
+  kitchenReadyAt: timestamp("kitchen_ready_at"),
+  kitchenReadyBy: bigint("kitchen_ready_by", { mode: "number", unsigned: true }),
   createdAt: timestamp("created_at"),
   updatedAt: timestamp("updated_at"),
+  deletedAt: timestamp("deleted_at"),
+});
+
+
+export const posDrafts = mysqlTable("pos_drafts", {
+  id: bigint("id", { mode: "number", unsigned: true }).primaryKey().autoincrement(),
+  draftCode: varchar("draft_code", { length: 32 }).notNull(),
+  mitraId: bigint("mitra_id", { mode: "number", unsigned: true }).notNull(),
+  branchId: bigint("branch_id", { mode: "number", unsigned: true }),
+  cashierId: bigint("cashier_id", { mode: "number", unsigned: true }).notNull(),
+  title: varchar("title", { length: 100 }).notNull(),
+  payload: json("payload").notNull(),
+  itemCount: int("item_count").default(0).notNull(),
+  subtotal: decimal("subtotal", { precision: 12, scale: 0 }).default('0').notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
   deletedAt: timestamp("deleted_at"),
 });
 
@@ -260,6 +284,11 @@ export const tableList = mysqlTable("table_list", {
   capacity: int("capacity").default(1),
   table_code: varchar("table_code", { length: 6 }),
   status: int("status").default(1).notNull(),
+  floor_x: int("floor_x"),
+  floor_y: int("floor_y"),
+  floor_width: int("floor_width"),
+  floor_height: int("floor_height"),
+  floor_status_override: varchar("floor_status_override", { length: 20 }),
   createdAt: datetime("created_at"),
   updatedAt: datetime("updated_at"),
   deletedAt: timestamp("deleted_at"),
@@ -298,41 +327,90 @@ export const reservationTableList = mysqlTable("reservation_table_list", {
 export const coupon = mysqlTable("coupon", {
   id: bigint("id", { mode: "number", unsigned: true }).primaryKey().autoincrement(),
   mitra_id: bigint("mitra_id", { mode: "number", unsigned: true }),
-  branch_id: bigint("branch_id", { mode: "number", unsigned: true }), // Branch ID
+  branch_id: bigint("branch_id", { mode: "number", unsigned: true }),
   title: varchar("title", { length: 255 }),
   image: varchar("image", { length: 255 }).default('default_promo.jpg'),
+  banner_image: varchar("banner_image", { length: 255 }),
+  thumbnail_image: varchar("thumbnail_image", { length: 255 }),
   description: text("description"),
-  coupon_code: varchar("coupon_code", { length: 25 }).notNull(),
+  terms: text("terms"),
+  coupon_code: varchar("coupon_code", { length: 50 }).notNull(),
+
+  // Cara promo diterapkan: coupon_code | automatic | claimable_voucher
+  promo_application: varchar("promo_application", { length: 30 }).default('coupon_code').notNull(),
+
+  // fixed_order | percentage_order | fixed_item | percentage_item |
+  // special_price_qty | bundle_fixed | bundle_percentage | buy_x_get_y
+  promo_type: varchar("promo_type", { length: 40 }).default('percentage_order').notNull(),
+
   is_member_only: boolean("is_member_only").default(false).notNull(),
-  discount_price: decimal("discount_price", { precision: 10, scale: 0 }),
+  first_order_only: boolean("first_order_only").default(false).notNull(),
+  stackable: boolean("stackable").default(false).notNull(),
+  is_active: boolean("is_active").default(true).notNull(),
+  badge: varchar("badge", { length: 80 }),
+  priority: int("priority").default(0).notNull(),
+
+  discount_price: decimal("discount_price", { precision: 12, scale: 0 }),
   discount_rate: int("discount_rate"),
+  max_discount: decimal("max_discount", { precision: 12, scale: 0 }).default('0'),
+  min_purchase: decimal("min_purchase", { precision: 12, scale: 0 }).default('0'),
+  min_total_items: int("min_total_items").default(0).notNull(),
+
+  qty_per_deal: int("qty_per_deal").default(1).notNull(),
+  promo_unit_price: decimal("promo_unit_price", { precision: 12, scale: 0 }),
+  repeatable: boolean("repeatable").default(false).notNull(),
+
+  // Legacy alias tetap dipertahankan agar checkout lama tidak langsung rusak.
+  applicable_items: json("applicable_items").$type<number[]>().default([]),
+  target_product_ids: json("target_product_ids").$type<number[]>().default([]),
+  target_category_ids: json("target_category_ids").$type<number[]>().default([]),
+  excluded_product_ids: json("excluded_product_ids").$type<number[]>().default([]),
+  excluded_category_ids: json("excluded_category_ids").$type<number[]>().default([]),
+  target_variant_ids: json("target_variant_ids").$type<number[]>().default([]),
+  required_items: json("required_items").$type<Array<{ product_id: number; qty: number }>>().default([]),
+  reward_items: json("reward_items").$type<Array<{ product_id: number; qty: number }>>().default([]),
+  active_days: json("active_days").$type<number[]>().default([]),
+
   max_use: int("max_use").default(0).notNull(),
   already_used: int("already_used").default(0).notNull(),
   is_auto_apply: boolean("is_auto_apply").default(false),
-  applicable_items: json("applicable_items").$type<number[]>().default([]),
-  // Limit per pengguna (0 = tidak terbatas)
-  max_use_per_user: int("max_use_per_user").default(0), 
-  // Limit harian per pengguna (0 = tidak terbatas)
+
+  max_use_per_user: int("max_use_per_user").default(0),
   daily_user_limit: int("daily_user_limit").default(0),
-  // Limit bulanan per pengguna (0 = tidak terbatas)
   monthly_user_limit: int("monthly_user_limit").default(0),
   yearly_user_limit: int("yearly_user_limit").default(0),
-  // 1. Penanda bahwa ini voucher khusus klaim (bukan promo publik)
-  is_claimable: boolean("is_claimable").default(false).notNull(), 
-  
-  // 2. Umur voucher (dalam hari) SETELAH berhasil diklaim
-  valid_days_after_claim: int("valid_days_after_claim").default(0), 
-  
-  // 3. ID User yang berhasil mengklaim (mengunci voucher ke akun ini)
-  claimed_by_user_id: bigint("claimed_by_user_id", { mode: "number", unsigned: true }), 
-  
-  // 4. (Opsional) ID Induk Campaign agar rapi saat admin melihat daftar promo
+
+  is_claimable: boolean("is_claimable").default(false).notNull(),
+  claim_total_quota: int("claim_total_quota").default(0).notNull(),
+  claim_per_user_limit: int("claim_per_user_limit").default(1).notNull(),
+  claim_start_date: timestamp("claim_start_date"),
+  claim_end_date: timestamp("claim_end_date"),
+  valid_days_after_claim: int("valid_days_after_claim").default(0),
+  claimed_by_user_id: bigint("claimed_by_user_id", { mode: "number", unsigned: true }),
   campaign_group_id: varchar("campaign_group_id", { length: 100 }),
+
   start_date: timestamp("start_date"),
   expired_date: timestamp("expired_date"),
   createdAt: datetime("created_at"),
   updatedAt: datetime("updated_at"),
   deletedAt: timestamp("deleted_at"),
+});
+
+export const couponClaims = mysqlTable("coupon_claims", {
+  id: bigint("id", { mode: "number", unsigned: true }).primaryKey().autoincrement(),
+  coupon_id: bigint("coupon_id", { mode: "number", unsigned: true }).notNull(),
+  mitra_id: bigint("mitra_id", { mode: "number", unsigned: true }).notNull(),
+  user_id: bigint("user_id", { mode: "number", unsigned: true }).notNull(),
+  source: varchar("source", { length: 30 }).default("customer_claim").notNull(),
+  assigned_by_user_id: bigint("assigned_by_user_id", { mode: "number", unsigned: true }),
+  status: varchar("status", { length: 20 }).default("active").notNull(),
+  claimed_at: timestamp("claimed_at").defaultNow().notNull(),
+  valid_from: timestamp("valid_from").defaultNow().notNull(),
+  valid_until: timestamp("valid_until"),
+  redeemed_at: timestamp("redeemed_at"),
+  order_id: bigint("order_id", { mode: "number", unsigned: true }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().onUpdateNow(),
 });
 
 export const couponUsages = mysqlTable("coupon_usages", {
@@ -650,6 +728,14 @@ export const settings = mysqlTable('settings', {
     'points_include_tax_service',
   )
     .default(false)
+    .notNull(),
+
+  pointsRoundingMode: varchar(
+    'points_rounding_mode',
+    { length: 20 },
+  )
+    .$type<'floor' | 'round' | 'ceil'>()
+    .default('floor')
     .notNull(),
 
   pointsUpdatedAt: timestamp(

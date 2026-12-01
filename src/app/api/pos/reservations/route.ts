@@ -196,7 +196,7 @@ async function getAuthPayload():
 
   const token =
     cookieStore.get(
-      'ekasir_session',
+      'kaloopos',
     )?.value;
 
   if (!token) {

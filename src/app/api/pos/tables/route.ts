@@ -10,6 +10,7 @@ import {
 import {
   and,
   asc,
+  desc,
   eq,
   inArray,
   isNull,
@@ -56,7 +57,7 @@ async function getAuthPayload() {
 
   const token =
     cookieStore.get(
-      'ekasir_session',
+      'kaloopos',
     )?.value;
 
   if (!token) {
@@ -278,6 +279,16 @@ export async function GET(
             tableList.capacity,
           status:
             tableList.status,
+          floor_x:
+            tableList.floor_x,
+          floor_y:
+            tableList.floor_y,
+          floor_width:
+            tableList.floor_width,
+          floor_height:
+            tableList.floor_height,
+          floor_status_override:
+            tableList.floor_status_override,
           branch_id:
             tableList.branch_id,
           branch_name:
@@ -315,6 +326,38 @@ export async function GET(
             table.id,
           ),
       );
+
+    const activeOrders =
+      tableIds.length > 0
+        ? await db
+            .select({
+              id: orders.id,
+              tableId: orders.table_number,
+              orderCode: orders.order_code,
+              status: orders.status,
+              customerName: orders.name,
+              totalPerson: orders.total_person,
+              createdAt: orders.createdAt,
+            })
+            .from(orders)
+            .where(
+              and(
+                eq(orders.mitra_id, foundMitra[0].id),
+                inArray(orders.table_number, tableIds),
+                inArray(orders.status, ['pending', 'confirmed', 'preparing', 'ready']),
+                isNull(orders.deletedAt),
+              ),
+            )
+            .orderBy(desc(orders.createdAt))
+        : [];
+
+    const activeOrderByTable = new Map<number, (typeof activeOrders)[number]>();
+    for (const order of activeOrders) {
+      const orderTableId = Number(order.tableId || 0);
+      if (orderTableId > 0 && !activeOrderByTable.has(orderTableId)) {
+        activeOrderByTable.set(orderTableId, order);
+      }
+    }
 
     const iotStatuses =
       await getTableIoTStatuses(
@@ -499,8 +542,16 @@ export async function GET(
               tableId,
             );
 
+          const activeOrder = activeOrderByTable.get(tableId);
+
           return {
             ...table,
+            active_order_id: activeOrder ? Number(activeOrder.id) : null,
+            active_order_code: activeOrder?.orderCode ?? null,
+            active_order_status: activeOrder?.status ?? null,
+            active_order_customer_name: activeOrder?.customerName ?? null,
+            active_order_total_person: activeOrder?.totalPerson ? Number(activeOrder.totalPerson) : null,
+            active_order_created_at: activeOrder?.createdAt ?? null,
             /*
              * Registered/assigned di UI berarti ada row iot_devices
              * dengan table_id meja ini, terlepas dari status alat.
@@ -938,6 +989,8 @@ export async function PUT(
             tableList.table_name,
           status:
             tableList.status,
+          floor_status_override:
+            tableList.floor_status_override,
         })
         .from(
           tableList,
@@ -966,15 +1019,137 @@ export async function PUT(
 
     /*
      * ============================================================
+     * CASHIER FLOOR LAYOUT
+     * ============================================================
+     *
+     * Layout disimpan dalam design-space 1600 x 1000 agar tetap
+     * proporsional saat floor map dirender pada ukuran layar berbeda.
+     */
+    if (
+      body.action ===
+      'layout'
+    ) {
+      const role =
+        normalizeRole(
+          payload.role,
+        );
+
+      if (
+        role !==
+          'cashier' &&
+        role !==
+          'owner'
+      ) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'Hanya Cashier atau Owner yang dapat mengatur floor map',
+          },
+          { status: 403 },
+        );
+      }
+
+      const floorX =
+        Math.round(
+          Number(
+            body.floor_x,
+          ),
+        );
+      const floorY =
+        Math.round(
+          Number(
+            body.floor_y,
+          ),
+        );
+      const floorWidth =
+        Math.round(
+          Number(
+            body.floor_width,
+          ),
+        );
+      const floorHeight =
+        Math.round(
+          Number(
+            body.floor_height,
+          ),
+        );
+
+      const validLayout =
+        Number.isFinite(floorX) &&
+        Number.isFinite(floorY) &&
+        Number.isFinite(floorWidth) &&
+        Number.isFinite(floorHeight) &&
+        floorX >= 0 &&
+        floorY >= 0 &&
+        floorWidth >= 110 &&
+        floorWidth <= 520 &&
+        floorHeight >= 80 &&
+        floorHeight <= 320 &&
+        floorX + floorWidth <= 1600 &&
+        floorY + floorHeight <= 1000;
+
+      if (!validLayout) {
+        return NextResponse.json(
+          {
+            success: false,
+            message:
+              'Posisi atau ukuran meja di luar area floor map',
+          },
+          { status: 400 },
+        );
+      }
+
+      await db
+        .update(
+          tableList,
+        )
+        .set({
+          floor_x:
+            floorX,
+          floor_y:
+            floorY,
+          floor_width:
+            floorWidth,
+          floor_height:
+            floorHeight,
+          updatedAt:
+            new Date(),
+        })
+        .where(
+          and(
+            ...conditions,
+          ),
+        );
+
+      return NextResponse.json({
+        success: true,
+        message:
+          'Layout meja tersimpan',
+        data: {
+          id: tableId,
+          floor_x: floorX,
+          floor_y: floorY,
+          floor_width: floorWidth,
+          floor_height: floorHeight,
+        },
+      });
+    }
+
+    /*
+     * ============================================================
      * CASHIER MANUAL TABLE STATUS
      * ============================================================
      *
-     * Kasir boleh mengatur:
-     * 0 = DISABLED
-     * 1 = AVAILABLE
-     * 2 = OCCUPIED
+     * Status floor yang tersedia:
+     * - available
+     * - occupied
+     * - reserved
+     * - ready
+     * - disabled
      *
-     * RESERVED (3) tetap dikelola oleh flow reservation.
+     * READY memakai floor_status_override agar tetap kompatibel
+     * dengan status fisik/IoT lama (READY dipetakan ke OCCUPIED).
      */
     if (
       body.action ===
@@ -997,94 +1172,62 @@ export async function PUT(
             message:
               'Hanya Cashier atau Owner yang dapat mengubah status meja',
           },
+          { status: 403 },
+        );
+      }
+
+      const requestedStatus =
+        String(
+          body.status ?? '',
+        )
+          .trim()
+          .toLowerCase();
+
+      const statusMap: Record<
+        string,
+        number
+      > = {
+        '0': 0,
+        disabled: 0,
+        '1': 1,
+        available: 1,
+        '2': 2,
+        occupied: 2,
+        '3': 3,
+        reserved: 3,
+        ready: 2,
+      };
+
+      if (
+        !(requestedStatus in statusMap)
+      ) {
+        return NextResponse.json(
           {
-            status: 403,
+            success: false,
+            message:
+              'Status meja tidak valid',
           },
+          { status: 400 },
         );
       }
 
       const nextStatus =
-        Number(
-          body.status,
-        );
-
-      if (
-        ![
-          0,
-          1,
-          2,
-        ].includes(
-          nextStatus,
-        )
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            message:
-              'Status manual hanya boleh AVAILABLE, OCCUPIED, atau DISABLED',
-          },
-          {
-            status: 400,
-          },
-        );
-      }
-
-      const currentStatus =
-        Number(
-          currentTable.status,
-        );
-
-      if (
-        currentStatus ===
-        3
-      ) {
-        return NextResponse.json(
-          {
-            success: false,
-            message:
-              'Meja RESERVED harus diubah melalui flow reservasi',
-          },
-          {
-            status: 409,
-          },
-        );
-      }
-
-      if (
-        currentStatus ===
-        nextStatus
-      ) {
-        queueTableIoT(
-          tableId,
-          `cashier-table-status-refresh:${nextStatus}`,
-        );
-
-        return NextResponse.json({
-          success: true,
-          reused: true,
-          message:
-            'Status meja sudah sesuai',
-          data: {
-            id:
-              tableId,
-            status:
-              nextStatus,
-          },
-        });
-      }
+        statusMap[
+          requestedStatus
+        ];
+      const nextOverride =
+        requestedStatus ===
+        'ready'
+          ? 'ready'
+          : null;
 
       /*
-       * Jangan membuat meja AVAILABLE/DISABLED jika meja sedang OCCUPIED
-       * dan masih mempunyai order aktif.
+       * Jangan mengubah meja yang masih memiliki order aktif menjadi
+       * AVAILABLE / RESERVED / DISABLED. OCCUPIED dan READY tetap aman.
        */
       if (
-        currentStatus ===
-          2 &&
-        (
-          nextStatus ===
-            0 ||
-          nextStatus ===
-            1
+        [0, 1, 3].includes(
+          nextStatus,
         )
       ) {
         const activeOrderConditions = [
@@ -1130,33 +1273,24 @@ export async function PUT(
           );
         }
 
-        const [
-          activeOrder,
-        ] =
+        const [activeOrder] =
           await db
             .select({
-              id:
-                orders.id,
+              id: orders.id,
               orderCode:
                 orders.order_code,
               status:
                 orders.status,
             })
-            .from(
-              orders,
-            )
+            .from(orders)
             .where(
               and(
                 ...activeOrderConditions,
               ),
             )
-            .limit(
-              1,
-            );
+            .limit(1);
 
-        if (
-          activeOrder
-        ) {
+        if (activeOrder) {
           return NextResponse.json(
             {
               success: false,
@@ -1171,9 +1305,7 @@ export async function PUT(
                   activeOrder.status,
               },
             },
-            {
-              status: 409,
-            },
+            { status: 409 },
           );
         }
       }
@@ -1185,6 +1317,8 @@ export async function PUT(
         .set({
           status:
             nextStatus,
+          floor_status_override:
+            nextOverride,
           updatedAt:
             new Date(),
         })
@@ -1195,8 +1329,17 @@ export async function PUT(
         );
 
       if (
-        nextStatus !==
-        2
+        requestedStatus ===
+        'ready'
+      ) {
+        queueTablePagerIoT(
+          tableId,
+          true,
+          'cashier-table-status:ready',
+          'manual',
+        );
+      } else if (
+        nextStatus !== 2
       ) {
         queueTablePagerIoT(
           tableId,
@@ -1208,24 +1351,32 @@ export async function PUT(
 
       queueTableIoT(
         tableId,
-        `cashier-table-status:${nextStatus}`,
+        `cashier-table-status:${requestedStatus}`,
       );
+
+      const statusLabel =
+        requestedStatus === '0' ||
+        requestedStatus === 'disabled'
+          ? 'DISABLED'
+          : requestedStatus === '1' ||
+              requestedStatus === 'available'
+            ? 'AVAILABLE'
+            : requestedStatus === '3' ||
+                requestedStatus === 'reserved'
+              ? 'RESERVED'
+              : requestedStatus === 'ready'
+                ? 'READY'
+                : 'OCCUPIED';
 
       return NextResponse.json({
         success: true,
         message:
-          nextStatus ===
-            0
-            ? 'Meja dinonaktifkan'
-            : nextStatus ===
-                1
-              ? 'Meja menjadi tersedia'
-              : 'Meja menjadi occupied',
+          `Status meja menjadi ${statusLabel}`,
         data: {
-          id:
-            tableId,
-          status:
-            nextStatus,
+          id: tableId,
+          status: nextStatus,
+          floor_status_override:
+            nextOverride,
         },
       });
     }
@@ -2142,6 +2293,7 @@ export async function PUT(
         )
         .set({
           status: 1,
+          floor_status_override: null,
           updatedAt:
             new Date(),
         })
@@ -2275,6 +2427,8 @@ export async function PUT(
         Number(
           body.status,
         );
+      update.floor_status_override =
+        null;
 
       tableStatusChanged =
         Number(

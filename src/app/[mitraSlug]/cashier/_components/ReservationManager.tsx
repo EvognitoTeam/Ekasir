@@ -142,22 +142,22 @@ export default function ReservationManager() {
   const formatTime = (value: string) => value ? new Date(value).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) : '-';
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <header className="shrink-0 border-b border-black/[0.06] bg-white px-4 py-5 sm:px-6 lg:px-8">
+    <div className="cashier-page cashier-reservation-page flex h-full flex-col overflow-hidden">
+      <header className="shrink-0 border-b border-black/[0.06] bg-white px-4 py-4 sm:px-5 lg:px-6">
         <div className="flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
           <div>
-            <p className="text-[9px] font-black uppercase tracking-[.16em] text-black/30">Floor booking</p>
-            <h1 className="mt-2 text-3xl font-black tracking-[-.05em]">Reservasi</h1>
-            <p className="mt-2 text-[10px] leading-5 text-black/40">Kelola booking meja dan kedatangan tamu.</p>
+            <p className="cashier-section-kicker text-[10px] font-black uppercase tracking-[.16em] text-black/30">Floor booking</p>
+            <h1 className="cashier-page-title mt-1 text-[22px] font-black tracking-[-.045em] sm:text-[24px]">Reservasi</h1>
+            <p className="cashier-page-subtitle mt-1.5 text-[10px] leading-4 text-black/45">Kelola booking meja dan kedatangan tamu.</p>
           </div>
           <div className="flex gap-2">
-            <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-black/25" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama / HP..." className="h-11 w-56 rounded-xl bg-[#f2f2ee] pl-9 pr-3 text-xs font-bold outline-none" /></div>
-            <button type="button" onClick={() => setShowModal(true)} className="flex h-11 items-center gap-2 rounded-xl bg-black px-4 text-[9px] font-black text-white"><Plus className="h-4 w-4" /> Tambah</button>
+            <div className="relative"><Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-black/25" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Cari nama / HP..." className="h-11 w-56 rounded-xl bg-[#edf2ed] pl-9 pr-3 text-xs font-bold outline-none" /></div>
+            <button type="button" onClick={() => setShowModal(true)} className="flex h-11 items-center gap-2 rounded-xl bg-[#17231c] px-4 text-[9px] font-black text-white"><Plus className="h-4 w-4" /> Tambah</button>
           </div>
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
+      <div className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4 lg:p-5">
         {filtered.length === 0 ? (
           <div className="flex min-h-[420px] flex-col items-center justify-center"><CalendarDays className="h-9 w-9 text-black/20" /><h2 className="mt-4 text-lg font-black">Belum ada reservasi</h2></div>
         ) : (
@@ -167,7 +167,7 @@ export default function ReservationManager() {
                 ? reservation.table_ids.map((id: any) => tables.find((table) => String(table.id) === String(id))?.table_name || `Meja ${id}`).join(', ')
                 : reservation.tables || reservation.table_name || reservation.table_id || 'Belum dipilih';
               return (
-                <article key={reservation.id} className="rounded-[24px] border border-black/[0.07] bg-white p-5 shadow-sm">
+                <article key={reservation.id} className="rounded-[15px] border border-black/[0.07] bg-white p-5 shadow-sm">
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <p className="text-lg font-black tracking-[-.03em]">{reservation.customer_name || '-'}</p>
@@ -195,9 +195,9 @@ export default function ReservationManager() {
 
       <AnimatePresence>
         {showModal && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowModal(false)} className="fixed inset-0 z-[1000] flex items-end justify-center bg-black/55 backdrop-blur-sm sm:items-center sm:p-4">
+          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={() => setShowModal(false)} className="fixed inset-0 z-[1000] flex items-end justify-center bg-[#17231c]/55 backdrop-blur-sm sm:items-center sm:p-4">
             <motion.div initial={{ y: 40 }} animate={{ y: 0 }} exit={{ y: 40 }} onClick={(event) => event.stopPropagation()} className="flex max-h-[94dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-[30px] bg-white sm:rounded-[30px]">
-              <header className="flex items-center justify-between border-b border-black/[0.06] p-5"><div><p className="text-[9px] font-black uppercase tracking-[.15em] text-black/30">Manual booking</p><h3 className="mt-1 text-xl font-black">Tambah Reservasi</h3></div><button type="button" onClick={() => setShowModal(false)} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#f2f2ee]"><X className="h-4 w-4" /></button></header>
+              <header className="flex items-center justify-between border-b border-black/[0.06] p-5"><div><p className="text-[9px] font-black uppercase tracking-[.15em] text-black/30">Manual booking</p><h3 className="mt-1 text-xl font-black">Tambah Reservasi</h3></div><button type="button" onClick={() => setShowModal(false)} className="flex h-10 w-10 items-center justify-center rounded-full bg-[#edf2ed]"><X className="h-4 w-4" /></button></header>
               <form onSubmit={submit} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <Field label="Nama pelanggan *"><input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="field" /></Field>
@@ -212,14 +212,14 @@ export default function ReservationManager() {
                   <div className="flex flex-wrap gap-2">
                     {tables.map((table) => {
                       const selected = form.tableIds.includes(String(table.id));
-                      return <button key={table.id} type="button" onClick={() => setForm((current) => ({ ...current, tableIds: selected ? current.tableIds.filter((id) => id !== String(table.id)) : [...current.tableIds, String(table.id)] }))} className={`rounded-xl border px-3 py-2 text-left ${selected ? 'border-black bg-black text-white' : 'border-black/[0.08] bg-white'}`}><p className="text-[10px] font-black">{table.table_name}</p><p className="mt-1 flex items-center gap-1 text-[8px] opacity-45"><Armchair className="h-3 w-3" />{table.capacity || 4} Pax</p></button>;
+                      return <button key={table.id} type="button" onClick={() => setForm((current) => ({ ...current, tableIds: selected ? current.tableIds.filter((id) => id !== String(table.id)) : [...current.tableIds, String(table.id)] }))} className={`rounded-xl border px-3 py-2 text-left ${selected ? 'border-black bg-[#17231c] text-white' : 'border-black/[0.08] bg-white'}`}><p className="text-[10px] font-black">{table.table_name}</p><p className="mt-1 flex items-center gap-1 text-[8px] opacity-45"><Armchair className="h-3 w-3" />{table.capacity || 4} Pax</p></button>;
                     })}
                   </div>
                 </Field>
 
                 <Field label="Catatan"><textarea value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} className="field min-h-20 resize-none" /></Field>
 
-                <button type="submit" disabled={submitting} className="flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-black py-4 text-xs font-black text-white disabled:opacity-40">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Reservasi</button>
+                <button type="submit" disabled={submitting} className="flex h-13 w-full items-center justify-center gap-2 rounded-xl bg-[#17231c] py-4 text-xs font-black text-white disabled:opacity-40">{submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />} Simpan Reservasi</button>
               </form>
             </motion.div>
           </motion.div>
@@ -236,7 +236,7 @@ export default function ReservationManager() {
 
 function StatusBadge({ status }: { status: string }) {
   const label = status === 'pending' ? 'Menunggu' : status === 'confirmed' ? 'Dikonfirmasi' : status === 'completed' ? 'Hadir' : status === 'canceled' ? 'Dibatalkan' : status === 'no_show' ? 'No Show' : status;
-  return <span className="rounded-full bg-[#f2f2ee] px-2.5 py-1 text-[7px] font-black uppercase tracking-[.1em]">{label}</span>;
+  return <span className="rounded-full bg-[#edf2ed] px-2.5 py-1 text-[7px] font-black uppercase tracking-[.1em]">{label}</span>;
 }
 
 function Info({ label, value }: { label: string; value: string }) {
@@ -244,7 +244,7 @@ function Info({ label, value }: { label: string; value: string }) {
 }
 
 function SmallAction({ label, icon: Icon, danger = false, onClick }: any) {
-  return <button type="button" onClick={onClick} className={`flex h-10 items-center gap-2 rounded-xl px-3 text-[9px] font-black ${danger ? 'bg-red-50 text-red-600' : 'bg-black text-white'}`}><Icon className="h-3.5 w-3.5" />{label}</button>;
+  return <button type="button" onClick={onClick} className={`flex h-10 items-center gap-2 rounded-xl px-3 text-[9px] font-black ${danger ? 'bg-red-50 text-red-600' : 'bg-[#17231c] text-white'}`}><Icon className="h-3.5 w-3.5" />{label}</button>;
 }
 
 function Field({ label, children }: any) {
