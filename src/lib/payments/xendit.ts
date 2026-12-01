@@ -102,12 +102,57 @@ function getAuthorizationHeader(secretKey: string): string {
   return `Basic ${Buffer.from(`${secretKey}:`).toString('base64')}`;
 }
 
+function getXenditHttpTimeoutMs(): number {
+  const raw = Number(process.env.XENDIT_HTTP_TIMEOUT_MS ?? 15000);
+
+  if (!Number.isFinite(raw)) {
+    return 15000;
+  }
+
+  return Math.min(60000, Math.max(3000, Math.floor(raw)));
+}
+
+async function xenditFetch(
+  url: string,
+  init: RequestInit,
+): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutMs = getXenditHttpTimeoutMs();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+  } catch (error) {
+    const isAbort =
+      error instanceof Error &&
+      (error.name === 'AbortError' || error.name === 'TimeoutError');
+
+    throw new XenditApiError(
+      424,
+      isAbort
+        ? `Koneksi ke Xendit melebihi batas waktu ${timeoutMs} ms.`
+        : 'Server KALOO tidak dapat terhubung ke API Xendit.',
+      isAbort ? 'XENDIT_TIMEOUT' : 'XENDIT_NETWORK_ERROR',
+      {
+        timeoutMs,
+        cause: error instanceof Error ? error.message : String(error),
+      },
+    );
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 async function parseJsonResponse(response: Response): Promise<XenditPaymentRequest> {
   try {
     return (await response.json()) as XenditPaymentRequest;
   } catch {
     throw new XenditApiError(
-      502,
+      424,
       'Xendit mengembalikan response yang tidak valid.',
       'XENDIT_INVALID_RESPONSE',
       { httpStatus: response.status },
@@ -213,37 +258,39 @@ export async function createXenditQrisPayment({
     Object.entries(metadata ?? {}).filter(([, value]) => value !== undefined),
   );
 
-  const response = await fetch(`${XENDIT_API_BASE_URL}/v3/payment_requests`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/json',
-      'Content-Type': 'application/json',
-      Authorization: getAuthorizationHeader(secretKey),
-      'api-version': XENDIT_API_VERSION,
-    },
-    body: JSON.stringify({
-      reference_id: referenceId,
-      type: 'PAY',
-      country: 'ID',
-      currency: 'IDR',
-      request_amount: safeAmount,
-      capture_method: 'AUTOMATIC',
-      channel_code: 'QRIS',
-      channel_properties: {
-        expires_at: expiresAt.toISOString(),
-        qr_string_type: 'DYNAMIC',
+  const response = await xenditFetch(
+    `${XENDIT_API_BASE_URL}/v3/payment_requests`,
+    {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: getAuthorizationHeader(secretKey),
+        'api-version': XENDIT_API_VERSION,
       },
-      description: String(description || `Pembayaran ${referenceId}`).slice(0, 1000),
-      metadata: cleanMetadata,
-    }),
-    cache: 'no-store',
-  });
+      body: JSON.stringify({
+        reference_id: referenceId,
+        type: 'PAY',
+        country: 'ID',
+        currency: 'IDR',
+        request_amount: safeAmount,
+        capture_method: 'AUTOMATIC',
+        channel_code: 'QRIS',
+        channel_properties: {
+          expires_at: expiresAt.toISOString(),
+          qr_string_type: 'DYNAMIC',
+        },
+        description: String(description || `Pembayaran ${referenceId}`).slice(0, 1000),
+        metadata: cleanMetadata,
+      }),
+    },
+  );
 
   const data = await parseJsonResponse(response);
 
   if (!response.ok) {
     throw new XenditApiError(
-      502,
+      424,
       getXenditErrorMessage(
         data,
         `Xendit gagal membuat transaksi QRIS (HTTP ${response.status}).`,
@@ -263,7 +310,7 @@ export async function createXenditQrisPayment({
 
   if (!paymentRequestId) {
     throw new XenditApiError(
-      502,
+      424,
       'Response Xendit tidak memiliki payment_request_id.',
       'XENDIT_PAYMENT_REQUEST_ID_MISSING',
       data,
@@ -272,7 +319,7 @@ export async function createXenditQrisPayment({
 
   if (status !== 'SUCCEEDED' && !qrString) {
     throw new XenditApiError(
-      502,
+      424,
       'Response Xendit tidak memiliki QR String untuk ditampilkan.',
       'XENDIT_QR_STRING_MISSING',
       {
@@ -312,7 +359,7 @@ export async function getXenditPaymentRequest(
     );
   }
 
-  const response = await fetch(
+  const response = await xenditFetch(
     `${XENDIT_API_BASE_URL}/v3/payment_requests/${encodeURIComponent(normalizedId)}`,
     {
       method: 'GET',
@@ -321,7 +368,6 @@ export async function getXenditPaymentRequest(
         Authorization: getAuthorizationHeader(secretKey),
         'api-version': XENDIT_API_VERSION,
       },
-      cache: 'no-store',
     },
   );
 
@@ -329,7 +375,7 @@ export async function getXenditPaymentRequest(
 
   if (!response.ok) {
     throw new XenditApiError(
-      response.status === 404 ? 404 : 502,
+      response.status === 404 ? 404 : 424,
       getXenditErrorMessage(
         data,
         `Gagal mengambil status pembayaran Xendit (HTTP ${response.status}).`,
