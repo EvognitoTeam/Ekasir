@@ -1255,123 +1255,84 @@ export default function AdminDashboardPage() {
       ],
     );
 
-  const attentionItems =
-    useMemo<
-      AttentionItem[]
-    >(
-      () => [
-        {
-          id:
-            "soldout",
-          label:
-            t.soldOut,
-          description:
-            t.soldOutDesc,
-          value:
-            todayStats.depleted,
-          state:
-            todayStats.depleted >
-            0
-              ? t.attentionRequired
-              : t.noIssue,
-          route:
-            "menu",
-          icon:
-            Coffee,
-          priority:
-            todayStats.depleted >
-            0
-              ? 2
-              : 0,
-        },
+  const attentionItems = useMemo<AttentionItem[]>(() => {
+    const items: AttentionItem[] = [
+      {
+        id: "soldout",
+        label: t.soldOut,
+        description: t.soldOutDesc,
+        value: todayStats.depleted,
+        state:
+          todayStats.depleted > 0
+            ? t.attentionRequired
+            : t.noIssue,
+        route: "menu",
+        icon: Coffee,
+        priority:
+          todayStats.depleted > 0
+            ? 2
+            : 0,
+      },
 
-        {
-          id:
-            "stock",
-          label:
-            t.lowStock,
-          description:
-            t.lowStockDesc,
-          value:
-            todayStats.lowStock,
-          state:
-            todayStats.lowStock >
-            0
-              ? t.attentionRequired
-              : t.noIssue,
-          route:
-            "menu",
-          icon:
-            Package,
-          priority:
-            todayStats.lowStock >
-            0
-              ? 2
-              : 0,
-        },
+      {
+        id: "stock",
+        label: t.lowStock,
+        description: t.lowStockDesc,
+        value: todayStats.lowStock,
+        state:
+          todayStats.lowStock > 0
+            ? t.attentionRequired
+            : t.noIssue,
+        route: "menu",
+        icon: Package,
+        priority:
+          todayStats.lowStock > 0
+            ? 2
+            : 0,
+      },
 
-        {
-          id:
-            "queue",
-          label:
-            t.queue,
-          description:
-            t.queueDesc,
-          value:
-            todayStats.activeOrdersCount,
-          state:
-            todayStats.activeOrdersCount >
-            0
-              ? t.active
-              : t.noIssue,
-          route:
-            "ledger",
-          icon:
-            Clock3,
-          priority:
-            todayStats.activeOrdersCount >
-            0
-              ? 1
-              : 0,
-        },
+      {
+        id: "queue",
+        label: t.queue,
+        description: t.queueDesc,
+        value: todayStats.activeOrdersCount,
+        state:
+          todayStats.activeOrdersCount > 0
+            ? t.active
+            : t.noIssue,
+        route: "ledger",
+        icon: Clock3,
+        priority:
+          todayStats.activeOrdersCount > 0
+            ? 1
+            : 0,
+      },
 
-        {
-          id:
-            "promo",
-          label:
-            t.promo,
-          description:
-            t.promoDesc,
-          value:
-            todayStats.activePromoCount,
-          state:
-            todayStats.activePromoCount >
-            0
-              ? t.active
-              : t.noIssue,
-          route:
-            "promos",
-          icon:
-            Tag,
-          priority:
-            0,
-        },
-      ].sort(
-        (
-          a,
-          b,
-        ) =>
-          b.priority -
-          a.priority,
-      ),
-    [
-      t,
-      todayStats.activeOrdersCount,
-      todayStats.activePromoCount,
-      todayStats.depleted,
-      todayStats.lowStock,
-    ],
-  );
+      {
+        id: "promo",
+        label: t.promo,
+        description: t.promoDesc,
+        value: todayStats.activePromoCount,
+        state:
+          todayStats.activePromoCount > 0
+            ? t.active
+            : t.noIssue,
+        route: "promos",
+        icon: Tag,
+        priority: 0,
+      },
+    ];
+
+    return items.sort(
+      (a, b) => b.priority - a.priority,
+    );
+  }, [
+    t,
+    todayStats.activeOrdersCount,
+    todayStats.activePromoCount,
+    todayStats.depleted,
+    todayStats.lowStock,
+  ]);
 
   const navigateTo =
     (
